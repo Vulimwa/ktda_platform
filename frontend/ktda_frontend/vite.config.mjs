@@ -8,6 +8,14 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    cacheDir: 'node_modules/.vite-ktda',
+    optimizeDeps: {
+      include: [
+        '@arcgis/core/views/2d/mapViewDeps.js',
+        '@arcgis/core/views/2d/webglDeps.js',
+      ],
+      holdUntilCrawlEnd: true,
+    },
     server: {
       proxy: {
         '/api/v1': { target: backend, changeOrigin: true },

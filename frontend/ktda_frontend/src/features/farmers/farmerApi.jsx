@@ -20,15 +20,22 @@ export function listFarmers(filters, signal) {
       search: filters.search,
       status: filters.status,
       buying_centre: filters.buyingCentre,
+      factory: filters.factory,
       ordering: filters.ordering,
     }),
     { signal },
   )
 }
 
-export function getFarmerSummary(period, signal) {
+export function getFarmerSummary(period, filters, signal) {
   return apiRequest(
-    withQuery(`${farmersEndpoint}summary/`, { period }),
+    withQuery(`${farmersEndpoint}summary/`, {
+      period,
+      search: filters.search,
+      status: filters.status,
+      buying_centre: filters.buyingCentre,
+      factory: filters.factory,
+    }),
     { signal },
   )
 }

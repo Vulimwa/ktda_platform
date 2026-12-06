@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, Navigate, Outlet, Route, Routes, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import Brand from './components/Brand.jsx'
 import Icon from './components/Icon.jsx'
 import { apiUrl } from './auth/api.jsx'
@@ -225,9 +225,13 @@ function LandingPage() {
 
 function WorkspaceLayout() {
   const { user, signOut } = useAuth()
+  const location = useLocation()
   const navigate = useNavigate()
   const [logoutError, setLogoutError] = useState('')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const modules = modulesForRole(user.role)
+  const isHeadOfficeFarmerMap = user.role === 'HQ_ADMIN'
+    && location.pathname === '/workspace/farmers'
 
   async function handleLogout() {
     setLogoutError('')
@@ -253,18 +257,37 @@ function WorkspaceLayout() {
           </button>
         </div>
       </header>
-      <div className="workspace-body">
-        <aside className="workspace-sidebar">
-          <p className="sidebar-label">Workspace</p>
-          <nav aria-label="Workspace navigation">
+      <div className={`workspace-body${sidebarCollapsed ? ' workspace-body-collapsed' : ''}`}>
+        <aside className={`workspace-sidebar${sidebarCollapsed ? ' workspace-sidebar-collapsed' : ''}`}>
+          <div className="sidebar-heading">
+            <p className="sidebar-label">Workspace</p>
+            <button
+              aria-controls="workspace-navigation"
+              aria-expanded={!sidebarCollapsed}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="sidebar-toggle"
+              onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              type="button"
+            >
+              <Icon name={sidebarCollapsed ? 'chevron-right' : 'chevron-left'} scale="s" />
+            </button>
+          </div>
+          <nav aria-label="Workspace navigation" id="workspace-navigation">
             {modules.map((item) => (
-              <Link className="sidebar-link" key={item.id} to={`/workspace/${item.id}`}>
+              <Link
+                aria-label={item.label}
+                className="sidebar-link"
+                key={item.id}
+                title={sidebarCollapsed ? item.label : undefined}
+                to={`/workspace/${item.id}`}
+              >
                 <Icon name={item.icon} scale="s" />
-                <span>{item.label}</span>
+                <span className="sidebar-link-label">{item.label}</span>
               </Link>
             ))}
           </nav>
-          <div className="scope-card">
+          <div className="scope-card" title={scopeLabel(user)}>
             <span className="scope-indicator" />
             <div>
               <small>Assigned scope</small>
@@ -272,7 +295,7 @@ function WorkspaceLayout() {
             </div>
           </div>
         </aside>
-        <main className="workspace-main">
+        <main className={`workspace-main${isHeadOfficeFarmerMap ? ' workspace-main-map' : ''}`}>
           {logoutError && <p className="inline-error" role="alert">{logoutError}</p>}
           <Outlet />
         </main>

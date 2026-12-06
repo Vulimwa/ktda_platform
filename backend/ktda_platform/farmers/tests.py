@@ -185,6 +185,72 @@ class FarmerIntelligenceAPITests(TestCase):
         self.assertEqual(response.data["farmers_with_collection_activity"], 1)
         self.assertEqual(response.data["green_leaf_kg"], Decimal("12.500"))
 
+    def test_factory_and_status_filters_are_shared_by_summary_and_map(self):
+        today = timezone.localdate()
+        self._create_collection(
+            "ACTIVE",
+            self.active_farmer,
+            today,
+            "12.500",
+        )
+        self._create_collection(
+            "INACTIVE",
+            self.inactive_farmer,
+            today,
+            "4.500",
+        )
+        self._create_collection(
+            "OUTSIDE",
+            self.outside_farmer,
+            today,
+            "80.000",
+            factory=self.other_factory,
+            centre=self.other_centre,
+        )
+        filters = "factory={}&status=inactive&search=Inactive".format(
+            self.factory.pk
+        )
+
+        list_response = self.client.get(
+            f"/api/v1/farmers/farmers/?{filters}"
+        )
+        summary_response = self.client.get(
+            f"/api/v1/farmers/farmers/summary/?{filters}&period=30"
+        )
+
+        self.assertEqual(list_response.status_code, 200)
+        self.assertEqual(list_response.data["count"], 1)
+        self.assertEqual(
+            list_response.data["results"][0]["id"], self.inactive_farmer.pk
+        )
+        self.assertEqual(summary_response.status_code, 200)
+        self.assertEqual(summary_response.data["total_farmers"], 1)
+        self.assertEqual(summary_response.data["active_farmers"], 0)
+        self.assertEqual(
+            summary_response.data["farmers_with_collection_activity"], 1
+        )
+        self.assertEqual(
+            summary_response.data["green_leaf_kg"], Decimal("4.500")
+        )
+
+        factory = summary_response.data["map"]["factories"][0]
+        self.assertEqual(factory["id"], self.factory.pk)
+        self.assertEqual(factory["farmer_count"], 1)
+        self.assertEqual(factory["active_farmers"], 0)
+        self.assertEqual(factory["buying_centre_count"], 1)
+        self.assertEqual(factory["collection_count"], 1)
+        self.assertEqual(factory["green_leaf_kg"], Decimal("4.500"))
+        centre = summary_response.data["map"]["buying_centres"][0]
+        self.assertEqual(centre["factory_id"], self.factory.pk)
+        self.assertEqual(centre["farmer_count"], 1)
+        self.assertEqual(centre["green_leaf_kg"], Decimal("4.500"))
+
+        outside_response = self.client.get(
+            f"/api/v1/farmers/farmers/?factory={self.other_factory.pk}"
+        )
+        self.assertEqual(outside_response.status_code, 200)
+        self.assertEqual(outside_response.data["count"], 0)
+
     def test_farmer_list_includes_known_geography_but_hides_contact_from_manager(self):
         response = self.client.get("/api/v1/farmers/farmers/")
 

@@ -51,15 +51,16 @@ using `python manage.py changepassword <username>` in the backend.
 Sections link to the corresponding existing API endpoints. Django remains the
 authority for data scope and permissions: its `UserScope` controls network,
 factory, buying-centre, and farmer data access. Frontend navigation only controls
-visibility and is not a security boundary. The current workspace intentionally
-does not implement operational dashboards or editing screens.
+visibility and is not a security boundary.
 
 ## Farmer intelligence
 
 The farmer directory is available at `/workspace/farmers` to HQ administrators,
 factory managers, and centre clerks. It uses server-side search, status and centre
-filters, ordering, and pagination. Summary indicators come from the scoped
-`/api/v1/farmers/farmers/summary/` endpoint.
+filters, ordering, and pagination. HQ administrators get a map-first directory
+with a floating attribute table. Search, status, factory, and centre filters are
+shared by the map, KPIs, and table. Summary indicators and facility aggregates
+come from the scoped `/api/v1/farmers/farmers/summary/` endpoint.
 
 Selecting a record opens `/workspace/farmers/{farmer_id}`. Farmer accounts are
 restricted to their own profile at `/workspace/profile`. Delivery history is
@@ -68,8 +69,8 @@ the farmer account itself. The API omits contact placeholders for other roles.
 
 The farmer model has no coordinates. Its spatial view uses only the assigned
 buying-centre and factory GeoJSON points returned by Django, plotted with the
-ArcGIS Maps SDK. OpenStreetMap tiles provide the basemap and attribution; no
-farmer point, route, or other geometry is fabricated.
+ArcGIS Maps SDK. The map uses Esri's public World Topographic tile service without
+OAuth credentials. No farmer point, route, or other geometry is fabricated.
 
 The landing page and supply-chain cards use the provided photos as optimized
 WebP assets in `src/assets/images/optimized/`.

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from '../../auth/useAuth.jsx'
 import Icon from '../../components/Icon.jsx'
+import FarmerMapDirectory from './FarmerMapDirectory.jsx'
 import { getFarmerSummary, listFarmers } from './farmerApi.jsx'
 import { farmerRequestMessage, formatFarmerDate, formatFarmerNumber } from './farmerFormat.jsx'
 import './farmer.css'
@@ -10,22 +12,28 @@ const initialFilters = {
   search: '',
   status: '',
   buyingCentre: '',
+  factory: '',
   ordering: 'full_name',
 }
 
 const pageSize = 100
 
 function FarmerDirectory() {
+  const { user } = useAuth()
+  const isHeadOffice = user.role === 'HQ_ADMIN'
   const navigate = useNavigate()
   const location = useLocation()
   const searchRef = useRef(null)
   const statusRef = useRef(null)
   const centreRef = useRef(null)
+  const factoryRef = useRef(null)
   const orderingRef = useRef(null)
   const periodRef = useRef(null)
   const [searchText, setSearchText] = useState('')
   const [filters, setFilters] = useState(initialFilters)
   const [period, setPeriod] = useState('30')
+  const [attributeTableOpen, setAttributeTableOpen] = useState(false)
+  const [selectedLocation, setSelectedLocation] = useState(null)
   const [listRetry, setListRetry] = useState(0)
   const [summaryRetry, setSummaryRetry] = useState(0)
   const [directory, setDirectory] = useState({
@@ -42,33 +50,57 @@ function FarmerDirectory() {
     const searchInput = searchRef.current
     const statusSelect = statusRef.current
     const centreSelect = centreRef.current
+    const factorySelect = factoryRef.current
     const orderingSelect = orderingRef.current
     const periodSelect = periodRef.current
 
     const handleSearch = (event) => {
       setSearchText(event.currentTarget.value)
+      setSelectedLocation(null)
       setDirectory((current) => ({ ...current, loading: true, error: '' }))
+      setSummary((current) => ({ ...current, loading: true, error: '' }))
     }
     const handleStatus = (event) => {
-      setFilters((current) => ({ ...current, status: event.currentTarget.value, page: 1 }))
+      const status = event.currentTarget.value
+      setFilters((current) => ({ ...current, status, page: 1 }))
+      setSelectedLocation(null)
       setDirectory((current) => ({ ...current, loading: true, error: '' }))
+      setSummary((current) => ({ ...current, loading: true, error: '' }))
     }
     const handleCentre = (event) => {
-      setFilters((current) => ({ ...current, buyingCentre: event.currentTarget.value, page: 1 }))
+      const buyingCentre = event.currentTarget.value
+      setFilters((current) => ({ ...current, buyingCentre, page: 1 }))
+      setSelectedLocation(null)
       setDirectory((current) => ({ ...current, loading: true, error: '' }))
+      setSummary((current) => ({ ...current, loading: true, error: '' }))
+    }
+    const handleFactory = (event) => {
+      const factory = event.currentTarget.value
+      setFilters((current) => ({
+        ...current,
+        factory,
+        buyingCentre: '',
+        page: 1,
+      }))
+      setSelectedLocation(null)
+      setDirectory((current) => ({ ...current, loading: true, error: '' }))
+      setSummary((current) => ({ ...current, loading: true, error: '' }))
     }
     const handleOrdering = (event) => {
-      setFilters((current) => ({ ...current, ordering: event.currentTarget.value, page: 1 }))
+      const ordering = event.currentTarget.value
+      setFilters((current) => ({ ...current, ordering, page: 1 }))
       setDirectory((current) => ({ ...current, loading: true, error: '' }))
     }
     const handlePeriod = (event) => {
       setPeriod(event.currentTarget.value)
+      setSelectedLocation(null)
       setSummary((current) => ({ ...current, loading: true, error: '' }))
     }
 
     searchInput?.addEventListener('calciteInput', handleSearch)
     statusSelect?.addEventListener('calciteSelectChange', handleStatus)
     centreSelect?.addEventListener('calciteSelectChange', handleCentre)
+    factorySelect?.addEventListener('calciteSelectChange', handleFactory)
     orderingSelect?.addEventListener('calciteSelectChange', handleOrdering)
     periodSelect?.addEventListener('calciteSelectChange', handlePeriod)
 
@@ -76,6 +108,7 @@ function FarmerDirectory() {
       searchInput?.removeEventListener('calciteInput', handleSearch)
       statusSelect?.removeEventListener('calciteSelectChange', handleStatus)
       centreSelect?.removeEventListener('calciteSelectChange', handleCentre)
+      factorySelect?.removeEventListener('calciteSelectChange', handleFactory)
       orderingSelect?.removeEventListener('calciteSelectChange', handleOrdering)
       periodSelect?.removeEventListener('calciteSelectChange', handlePeriod)
     }
@@ -124,7 +157,12 @@ function FarmerDirectory() {
 
   useEffect(() => {
     const controller = new AbortController()
-    getFarmerSummary(period, controller.signal)
+    getFarmerSummary(period, {
+      search: filters.search,
+      status: filters.status,
+      buyingCentre: filters.buyingCentre,
+      factory: filters.factory,
+    }, controller.signal)
       .then((data) => setSummary({ data, loading: false, error: '' }))
       .catch((error) => {
         if (controller.signal.aborted) return
@@ -136,7 +174,16 @@ function FarmerDirectory() {
       })
 
     return () => controller.abort()
-  }, [period, summaryRetry, navigate, location])
+  }, [
+    period,
+    filters.search,
+    filters.status,
+    filters.buyingCentre,
+    filters.factory,
+    summaryRetry,
+    navigate,
+    location,
+  ])
 
   const pageCentres = [...new Map(
     directory.farmers
@@ -146,7 +193,26 @@ function FarmerDirectory() {
         farmer.buying_centre_detail,
       ]),
   ).values()]
-  const centres = summary.data?.buying_centres ?? pageCentres
+  const centres = summary.data?.available_buying_centres ?? pageCentres
+  const factories = summary.data?.available_factories ?? []
+  const filteredCentres = factories.length && filters.factory
+    ? centres.filter((centre) => (
+      String(centre.factory_id ?? centre.factory?.id) === filters.factory
+    ))
+    : centres
+  const mapLocations = useMemo(() => [
+    ...(summary.data?.map?.factories ?? []),
+    ...(summary.data?.map?.buying_centres ?? []),
+  ], [summary.data])
+  const focusLocationKey = filters.factory ? `factory:${filters.factory}` : ''
+  const selectedMapLocation = selectedLocation ?? (
+    filters.factory
+      ? mapLocations.find(
+        (mapLocation) => mapLocation.type === 'factory'
+          && String(mapLocation.id) === filters.factory,
+      ) ?? null
+      : null
+  )
   const pageCount = Math.max(1, Math.ceil(directory.count / pageSize))
   const firstItem = directory.count === 0 ? 0 : (filters.page - 1) * pageSize + 1
   const lastItem = Math.min(filters.page * pageSize, directory.count)
@@ -155,6 +221,45 @@ function FarmerDirectory() {
   function changePage(page) {
     setDirectory((current) => ({ ...current, loading: true, error: '' }))
     setFilters((current) => ({ ...current, page }))
+  }
+
+  if (isHeadOffice) {
+    return (
+      <FarmerMapDirectory
+        attributeTableOpen={attributeTableOpen}
+        centres={filteredCentres}
+        directory={directory}
+        factories={factories}
+        filters={filters}
+        firstItem={firstItem}
+        focusLocationKey={focusLocationKey}
+        lastItem={lastItem}
+        mapLocations={mapLocations}
+        onChangePage={changePage}
+        onRetryDirectory={() => {
+          setDirectory((current) => ({ ...current, loading: true, error: '' }))
+          setListRetry((retry) => retry + 1)
+        }}
+        onRetrySummary={() => {
+          setSummary((current) => ({ ...current, loading: true, error: '' }))
+          setSummaryRetry((retry) => retry + 1)
+        }}
+        onSelectLocation={setSelectedLocation}
+        onToggleTable={() => setAttributeTableOpen((open) => !open)}
+        orderingRef={orderingRef}
+        pageCount={pageCount}
+        period={period}
+        periodLabel={periodLabel}
+        periodRef={periodRef}
+        searchRef={searchRef}
+        searchText={searchText}
+        selectedLocation={selectedMapLocation}
+        statusRef={statusRef}
+        summary={summary}
+        factoryRef={factoryRef}
+        centreRef={centreRef}
+      />
+    )
   }
 
   return (
@@ -245,10 +350,24 @@ function FarmerDirectory() {
             </calcite-select>
           </label>
           <label className="farmer-filter">
+            <span>Factory</span>
+            <calcite-select
+              ref={factoryRef}
+              value={filters.factory}
+            >
+              <calcite-option value="">All factories</calcite-option>
+              {factories.map((factory) => (
+                <calcite-option key={factory.id} value={factory.id}>
+                  {factory.name}
+                </calcite-option>
+              ))}
+            </calcite-select>
+          </label>
+          <label className="farmer-filter">
             <span>Buying centre</span>
             <calcite-select ref={centreRef} value={filters.buyingCentre}>
               <calcite-option value="">All centres</calcite-option>
-              {centres.map((centre) => (
+              {filteredCentres.map((centre) => (
                 <calcite-option key={centre.id} value={centre.id}>
                   {centre.name}
                 </calcite-option>

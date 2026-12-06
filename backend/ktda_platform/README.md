@@ -89,13 +89,20 @@ All collection endpoints are paginated (100 records per page; use `?page=2`):
 Summary, spatial, and dashboard endpoints:
 
 - `GET /api/v1/farmers/farmers/summary/?period=30` returns farmer counts,
-  represented centres, scoped collection activity, and green-leaf weight. Supported
-  periods are `7`, `30`, `90`, and `all`.
+  represented centres, scoped collection activity, green-leaf weight, available
+  factory/centre filters, and facility map aggregates. Supported periods are `7`,
+  `30`, `90`, and `all`. Search, status, factory, and buying-centre filters also
+  constrain the summary and map aggregates, matching the farmer directory.
 - `GET /api/v1/intelligence/map/` returns GeoJSON factory and buying-centre features.
 - `GET /api/v1/intelligence/dashboard/` returns network metrics available from the
   stored records.
 - `GET /api/v1/intelligence/dashboard/factories/{factory_id}/` returns scoped
   factory metrics.
+
+  The HQ farmer directory uses the summary endpoint for its map, KPIs, and attribute
+  table. Factory and buying-centre points are based on stored facility coordinates;
+  farmer coordinates and routes are not inferred or fabricated. API scope remains
+  enforced by Django for every request.
 
 Use `?search=...`, documented per-resource filters, and `?ordering=field` to filter
 or order list responses. Geography APIs serialize geometries as GeoJSON.
