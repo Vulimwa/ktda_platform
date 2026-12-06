@@ -21,7 +21,7 @@ async function responseMessage(response) {
   return message || `Request failed (${response.status}).`
 }
 
-async function request(path, options = {}) {
+export async function apiRequest(path, options = {}) {
   const response = await fetch(apiUrl(path), {
     credentials: 'include',
     ...options,
@@ -51,12 +51,12 @@ async function getCsrfToken() {
 }
 
 export function getCurrentUser() {
-  return request('/api/v1/accounts/me/')
+  return apiRequest('/api/v1/accounts/me/')
 }
 
 export async function login(credentials) {
   const csrfToken = await getCsrfToken()
-  await request('/api/v1/accounts/login/', {
+  await apiRequest('/api/v1/accounts/login/', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -70,7 +70,7 @@ export async function login(credentials) {
 
 export async function logout() {
   const csrfToken = await getCsrfToken()
-  return request('/api/v1/accounts/logout/', {
+  return apiRequest('/api/v1/accounts/logout/', {
     method: 'POST',
     headers: { 'X-CSRFToken': csrfToken },
   })

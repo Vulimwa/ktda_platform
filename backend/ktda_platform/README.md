@@ -86,8 +86,11 @@ All collection endpoints are paginated (100 records per page; use `?page=2`):
 - `/api/v1/finance/farmer-payments/`, `/tea-sales/`, `/export-shipments/`
 - `/api/v1/intelligence/alerts/`, `/audit-logs/`
 
-Spatial and dashboard endpoints:
+Summary, spatial, and dashboard endpoints:
 
+- `GET /api/v1/farmers/farmers/summary/?period=30` returns farmer counts,
+  represented centres, scoped collection activity, and green-leaf weight. Supported
+  periods are `7`, `30`, `90`, and `all`.
 - `GET /api/v1/intelligence/map/` returns GeoJSON factory and buying-centre features.
 - `GET /api/v1/intelligence/dashboard/` returns network metrics available from the
   stored records.
@@ -104,6 +107,8 @@ Every business-data endpoint requires authentication and applies the user's
 clerks, and farmers are limited to their assigned scope. Payment details are
 restricted to HQ administrators and the relevant farmer. Sales and export records
 are HQ-only; audit logs are HQ-only.
+Farmer contact placeholders are returned only to HQ administrators and the farmer
+associated with that record.
 
 ### Accounts in the supplied SQL seed
 

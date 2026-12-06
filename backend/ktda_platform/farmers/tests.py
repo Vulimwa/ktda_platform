@@ -1,3 +1,213 @@
-from django.test import TestCase
+from datetime import timedelta
+from decimal import Decimal
 
-# Create your tests here.
+from django.contrib.gis.geos import Point
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from accounts.models import Role, User, UserScope
+from farmers.models import Farmer
+from geography.models import BuyingCentre, County, Factory
+from leaf_collections.models import CollectionRecord
+from logistics.models import Driver, Route, Vehicle, VehicleTrip
+
+
+class FarmerIntelligenceAPITests(TestCase):
+    def setUp(self):
+        self.county = County.objects.create(
+            code="COUNTY-FARMER-TEST",
+            name="Farmer Test County",
+            source_record_type="source_supplied",
+        )
+        self.factory = Factory.objects.create(
+            code="FACTORY-FARMER-TEST",
+            name="Farmer Test Factory",
+            county=self.county,
+            location=Point(34.7, -0.1, srid=4326),
+            source_record_type="source_supplied",
+        )
+        self.centre = BuyingCentre.objects.create(
+            code="CENTRE-FARMER-TEST",
+            name="Farmer Test Centre",
+            county=self.county,
+            factory=self.factory,
+            location=Point(34.8, -0.15, srid=4326),
+            source_record_type="source_supplied",
+            assignment_source="user_specified_assignment",
+            assignment_verification_status="verified",
+        )
+        self.active_farmer = Farmer.objects.create(
+            code="FARMER-ACTIVE-TEST",
+            farmer_number="FARMER-ACTIVE-TEST",
+            full_name="Active Test Farmer",
+            county=self.county,
+            buying_centre=self.centre,
+            registration_date="2025-01-01",
+            contact_placeholder="private-contact",
+        )
+        self.inactive_farmer = Farmer.objects.create(
+            code="FARMER-INACTIVE-TEST",
+            farmer_number="FARMER-INACTIVE-TEST",
+            full_name="Inactive Test Farmer",
+            county=self.county,
+            buying_centre=self.centre,
+            registration_date="2025-01-02",
+            status="inactive",
+        )
+        self.other_factory = Factory.objects.create(
+            code="FACTORY-OUTSIDE-TEST",
+            name="Outside Test Factory",
+            county=self.county,
+            location=Point(35.0, -0.2, srid=4326),
+            source_record_type="source_supplied",
+        )
+        self.other_centre = BuyingCentre.objects.create(
+            code="CENTRE-OUTSIDE-TEST",
+            name="Outside Test Centre",
+            county=self.county,
+            factory=self.other_factory,
+            location=Point(35.1, -0.25, srid=4326),
+            source_record_type="source_supplied",
+            assignment_source="user_specified_assignment",
+            assignment_verification_status="verified",
+        )
+        self.outside_farmer = Farmer.objects.create(
+            code="FARMER-OUTSIDE-TEST",
+            farmer_number="FARMER-OUTSIDE-TEST",
+            full_name="Outside Test Farmer",
+            county=self.county,
+            buying_centre=self.other_centre,
+            registration_date="2025-01-03",
+        )
+
+        user = User.objects.create_user(
+            username="manager-farmer-test@example.test",
+            password="test-password-123",
+        )
+        role = Role.objects.create(
+            code="ROLE-FARMER-TEST",
+            role_code=Role.Code.FACTORY_MANAGER,
+            permissions_summary="Factory-scoped farmer access",
+        )
+        UserScope.objects.create(
+            code="SCOPE-FARMER-TEST",
+            user=user,
+            role=role,
+            scope_type=UserScope.Type.FACTORY,
+            factory=self.factory,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user)
+
+    def _create_collection(
+        self, suffix, farmer, collection_date, weight, factory=None, centre=None
+    ):
+        factory = factory or self.factory
+        centre = centre or self.centre
+        driver = Driver.objects.create(
+            code=f"DRIVER-{suffix}",
+            full_name=f"Driver {suffix}",
+            licence_number=f"LIC-{suffix}",
+        )
+        vehicle = Vehicle.objects.create(
+            code=f"VEHICLE-{suffix}",
+            registration=f"TEST-{suffix}",
+            vehicle_type="Truck",
+            capacity_kg=Decimal("1000"),
+            home_factory=factory,
+        )
+        route = Route.objects.create(
+            code=f"ROUTE-{suffix}",
+            name=f"Route {suffix}",
+            factory=factory,
+            route_source="test_route",
+        )
+        trip = VehicleTrip.objects.create(
+            code=f"TRIP-{suffix}",
+            route=route,
+            vehicle=vehicle,
+            driver=driver,
+            factory=factory,
+            trip_date=collection_date,
+            status="completed",
+        )
+        return CollectionRecord.objects.create(
+            code=f"COLLECTION-{suffix}",
+            farmer=farmer,
+            buying_centre=centre,
+            factory=factory,
+            trip=trip,
+            collection_date=collection_date,
+            green_leaf_kg=Decimal(weight),
+            farmer_rate_per_kg=Decimal("50.00"),
+            currency="KES",
+            gross_amount=Decimal(weight) * Decimal("50.00"),
+            status="verified",
+            data_origin="synthetic",
+        )
+
+    def test_summary_aggregates_only_scoped_farmer_data_for_period(self):
+        today = timezone.localdate()
+        self._create_collection(
+            "CURRENT",
+            self.active_farmer,
+            today,
+            "12.500",
+        )
+        self._create_collection(
+            "OLDER",
+            self.inactive_farmer,
+            today - timedelta(days=45),
+            "5.000",
+        )
+        self._create_collection(
+            "OUTSIDE",
+            self.outside_farmer,
+            today,
+            "80.000",
+            factory=self.other_factory,
+            centre=self.other_centre,
+        )
+
+        response = self.client.get(
+            "/api/v1/farmers/farmers/summary/?period=30"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["total_farmers"], 2)
+        self.assertEqual(response.data["active_farmers"], 1)
+        self.assertEqual(response.data["buying_centres_represented"], 1)
+        self.assertEqual(
+            response.data["buying_centres"],
+            [{"id": self.centre.pk, "name": self.centre.name}],
+        )
+        self.assertEqual(response.data["farmers_with_collection_activity"], 1)
+        self.assertEqual(response.data["green_leaf_kg"], Decimal("12.500"))
+
+    def test_farmer_list_includes_known_geography_but_hides_contact_from_manager(self):
+        response = self.client.get("/api/v1/farmers/farmers/")
+
+        self.assertEqual(response.status_code, 200)
+        farmer = next(
+            item
+            for item in response.data["results"]
+            if item["id"] == self.active_farmer.pk
+        )
+        self.assertNotIn("contact_placeholder", farmer)
+        self.assertEqual(farmer["buying_centre_detail"]["name"], self.centre.name)
+        self.assertEqual(
+            farmer["buying_centre_detail"]["location"]["coordinates"],
+            [34.8, -0.15],
+        )
+        self.assertEqual(
+            farmer["buying_centre_detail"]["factory"]["name"],
+            self.factory.name,
+        )
+
+    def test_summary_rejects_unsupported_period(self):
+        response = self.client.get(
+            "/api/v1/farmers/farmers/summary/?period=365"
+        )
+
+        self.assertEqual(response.status_code, 400)

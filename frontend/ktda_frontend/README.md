@@ -22,18 +22,19 @@ By default, Vite proxies `/api/v1` to `http://127.0.0.1:8000`. Set
 when using the proxy. For production, prefer a same-origin reverse proxy; set an
 API base URL only when the deployment also enables credentialed CORS.
 
-The backend must be running, and its `DJANGO_CSRF_TRUSTED_ORIGINS` must include the
-frontend origin (for the default Vite URL, `http://localhost:5173`). Keep the
-frontend and API on a consistent hostname during local testing so session cookies
-are sent to the same host.
+The backend must be running. In debug mode it trusts the default Vite development
+origins on ports 5173 and 5174; for any other frontend origin, add that exact origin
+to `DJANGO_CSRF_TRUSTED_ORIGINS`. Keep the frontend and API on a consistent hostname
+during local testing so session cookies are sent to the same host.
 
 ## Sign-in
 
 The sign-in and protected workspace routes check the session using
 `/api/v1/accounts/me/`. Sign-in requests a CSRF token and posts credentials to
-`/api/v1/accounts/login/`; the Django session cookie is the source of truth.
-Passwords and user records are not stored in browser storage. Sign out uses
-`/api/v1/accounts/logout/`. The public landing page does not check the session.
+`/api/v1/accounts/login/`; the Django session cookie is the source of truth. The
+React client does not use JWT or bearer tokens. Passwords and user records are not
+stored in browser storage. Sign out uses `/api/v1/accounts/logout/`. The public
+landing page does not check the session.
 
 Seeded demo accounts have no usable passwords by default. Configure a password
 using `python manage.py changepassword <username>` in the backend.
@@ -48,9 +49,27 @@ using `python manage.py changepassword <username>` in the backend.
 | `FARMER` | My deliveries, my profile, my payments |
 
 Sections link to the corresponding existing API endpoints. Django remains the
-authority for data scope and permissions; frontend navigation is not a security
-boundary. The current workspace intentionally does not implement operational
-dashboards or editing screens.
+authority for data scope and permissions: its `UserScope` controls network,
+factory, buying-centre, and farmer data access. Frontend navigation only controls
+visibility and is not a security boundary. The current workspace intentionally
+does not implement operational dashboards or editing screens.
+
+## Farmer intelligence
+
+The farmer directory is available at `/workspace/farmers` to HQ administrators,
+factory managers, and centre clerks. It uses server-side search, status and centre
+filters, ordering, and pagination. Summary indicators come from the scoped
+`/api/v1/farmers/farmers/summary/` endpoint.
+
+Selecting a record opens `/workspace/farmers/{farmer_id}`. Farmer accounts are
+restricted to their own profile at `/workspace/profile`. Delivery history is
+paginated; payment history is requested and shown only for HQ administrators and
+the farmer account itself. The API omits contact placeholders for other roles.
+
+The farmer model has no coordinates. Its spatial view uses only the assigned
+buying-centre and factory GeoJSON points returned by Django, plotted with the
+ArcGIS Maps SDK. OpenStreetMap tiles provide the basemap and attribution; no
+farmer point, route, or other geometry is fabricated.
 
 The landing page and supply-chain cards use the provided photos as optimized
 WebP assets in `src/assets/images/optimized/`.

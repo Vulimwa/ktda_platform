@@ -5,6 +5,11 @@ from ktda_platform.api import ValidatedModelSerializer
 
 
 class CollectionRecordSerializer(ValidatedModelSerializer):
+    buying_centre_name = serializers.CharField(
+        source="buying_centre.name", read_only=True
+    )
+    factory_name = serializers.CharField(source="factory.name", read_only=True)
+
     scope_field_map = {
         "FACTORY_MANAGER": ("factory_id", "factory_id"),
         "CENTRE_CLERK": ("buying_centre_id", "buying_centre_id"),

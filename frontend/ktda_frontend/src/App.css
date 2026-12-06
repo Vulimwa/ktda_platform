@@ -1009,6 +1009,7 @@
 }
 
 .workspace-main {
+  min-width: 0;
   padding: clamp(24px, 5vw, 58px);
 }
 
@@ -1340,10 +1341,11 @@
 
   .workspace-body {
     min-height: calc(100vh - 62px);
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .workspace-sidebar {
+    min-width: 0;
     padding: 8px 10px;
     border-right: 0;
     border-bottom: 1px solid var(--line);

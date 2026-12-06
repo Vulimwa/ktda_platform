@@ -7,6 +7,8 @@ import LoginPage from './auth/LoginPage.jsx'
 import ProtectedRoute from './auth/ProtectedRoute.jsx'
 import { useAuth } from './auth/useAuth.jsx'
 import { moduleEndpoint, moduleForRole, modulesForRole, roleLabel, scopeLabel } from './auth/access.jsx'
+import FarmerDirectory from './features/farmers/FarmerDirectory.jsx'
+import FarmerProfilePage from './features/farmers/FarmerProfilePage.jsx'
 import farmersImage from './assets/images/optimized/tea-pickers.webp'
 import buyingCentreImage from './assets/images/optimized/buying-centre.webp'
 import truckImage from './assets/images/optimized/tea-transport.webp'
@@ -287,11 +289,21 @@ function WorkspaceHome() {
 }
 
 function WorkspaceSection() {
-  const { section } = useParams()
+  const { section, recordId } = useParams()
   const { user } = useAuth()
   const item = moduleForRole(user.role, section)
 
   if (!item) return <AccessDenied />
+
+  if (section === 'farmers') {
+    return recordId
+      ? <FarmerProfilePage farmerId={recordId} />
+      : <FarmerDirectory />
+  }
+
+  if (section === 'profile') {
+    return <FarmerProfilePage farmerId={user.scope?.farmer_id} ownProfile />
+  }
 
   const additionalEndpoints =
     typeof item.additionalEndpoints === 'function'
@@ -355,6 +367,7 @@ function App() {
       >
         <Route index element={<WorkspaceHome />} />
         <Route path=":section" element={<WorkspaceSection />} />
+        <Route path=":section/:recordId" element={<WorkspaceSection />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
