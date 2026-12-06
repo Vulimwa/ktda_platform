@@ -1,3 +1,4 @@
+import base64
 import json
 
 from django.test import Client, TestCase
@@ -29,6 +30,43 @@ class AuthenticationAPITests(TestCase):
         response = APIClient().get("/api/v1/accounts/me/")
 
         self.assertEqual(response.status_code, 401)
+        self.assertEqual(response["WWW-Authenticate"], "Session")
+
+    def test_basic_authentication_still_works(self):
+        credentials = base64.b64encode(
+            f"{self.user.username}:test-password-123".encode()
+        ).decode()
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Basic {credentials}")
+
+        response = client.get("/api/v1/accounts/me/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["username"], self.user.username)
+
+    def test_browsable_api_login_page_is_available(self):
+        response = Client().get("/api-auth/login/")
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_browsable_api_login_redirects_to_current_user_endpoint(self):
+        client = Client()
+        response = client.post(
+            "/api-auth/login/",
+            {
+                "username": self.user.username,
+                "password": "test-password-123",
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            "/api/v1/accounts/me/",
+            fetch_redirect_response=False,
+        )
+        current_user = client.get(response["Location"])
+        self.assertEqual(current_user.status_code, 200)
+        self.assertEqual(current_user.json()["username"], self.user.username)
 
     def test_current_user_response_excludes_password(self):
         client = APIClient()

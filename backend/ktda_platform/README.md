@@ -47,6 +47,33 @@ Use a same-origin frontend proxy during development, or configure the deployment
 proxy to allow the frontend origin and credentials. Do not send Basic credentials
 over an unencrypted connection.
 
+Session authentication is checked before Basic authentication. Unauthenticated
+requests return a `Session` challenge, avoiding an unexpected browser Basic-auth
+prompt; clients using HTTP Basic can continue to send an `Authorization` header.
+
+### Browsing the API in a web browser
+
+Opening an API URL directly in a fresh browser session does not send a username and
+password, so a `401 Unauthorized` is expected. For the browsable API:
+
+1. Set a password for the seeded HQ account using the command below.
+2. Open `http://127.0.0.1:8000/api-auth/login/` and sign in. Successful login
+   redirects to `/api/v1/accounts/me/`, which displays your account, role, and scope.
+3. From there, open another API URL in the same browser to browse it.
+
+The SQL seed gives every demo account an unusable password (the stored value starts
+with `!`); it does not define a shared/default login password. From the project
+directory, with `.env` configured for the database, set an HQ password interactively:
+
+```powershell
+python manage.py changepassword hq.demo@ktda.local
+```
+
+Use the password you just set when logging in. Do not paste the stored value from
+the SQL file into the password field. If `/api/v1/accounts/me/` succeeds but an
+endpoint responds `403 Forbidden`, you are authenticated but that role is not
+authorized for that endpoint. `/api/v1/accounts/scopes/` is HQ-only.
+
 ## API endpoints
 
 All collection endpoints are paginated (100 records per page; use `?page=2`):
@@ -77,6 +104,28 @@ Every business-data endpoint requires authentication and applies the user's
 clerks, and farmers are limited to their assigned scope. Payment details are
 restricted to HQ administrators and the relevant farmer. Sales and export records
 are HQ-only; audit logs are HQ-only.
+
+### Accounts in the supplied SQL seed
+
+These are usernames only; **the SQL seed does not contain usable passwords**. To
+log in as one of them, run `manage.py changepassword <username>` first. The scope
+assignments below are from `ktda_data.sql`:
+
+| Username | Seeded role and scope | What the account can access |
+| --- | --- | --- |
+| `hq.demo@ktda.local` | `HQ_ADMIN`, network | Network-wide data; HQ account, role, scope, finance, and audit APIs. Use this account to browse `/api/v1/accounts/scopes/`. |
+| `manager1@demo.local` | `FACTORY_MANAGER`, factory 1 (Mudete Tea Factory) | Its factory and descendant records, subject to each endpoint's role permissions. |
+| `manager2@demo.local` | `FACTORY_MANAGER`, factory 2 (Chebut Tea Factory) | Its factory and descendant records, subject to each endpoint's role permissions. |
+| `manager3@demo.local` | `FACTORY_MANAGER`, factory 3 (Kaptumo Tea Factory) | Its factory and descendant records, subject to each endpoint's role permissions. |
+| `clerk1@demo.local` | `CENTRE_CLERK`, centre 1 (Kwashem Tea Buying Centre) | Its assigned centre and associated farmers; no HQ-only finance, user/scope administration, or audit access. |
+| `clerk2@demo.local` | `CENTRE_CLERK`, centre 2 (Mudete Tea Collection Centre) | Its assigned centre and associated farmers; no HQ-only finance, user/scope administration, or audit access. |
+| `clerk3@demo.local` | `CENTRE_CLERK`, centre 3 (Wasundi Tea Buying Centre) | Its assigned centre and associated farmers; no HQ-only finance, user/scope administration, or audit access. |
+| `farmer.demo@demo.local` | `FARMER`, farmer record 1 | Own farmer-scoped records; eligible to view their payment details. |
+
+Roles describe broad access, but endpoints can apply narrower read/write rules.
+For example, `CENTRE_CLERK` cannot access the scopes list, and only HQ can access
+audit logs. Check `/api/v1/accounts/me/` after login to see the account's actual
+role and scope.
 
 The geography, farmer, collection, logistics, processing, finance, alert, and HQ
 account-management resources support writes according to their role policies.
