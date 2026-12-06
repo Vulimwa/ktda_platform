@@ -1,174 +1,167 @@
-# KTDA Spatial Supply Chain API
+# KSSCIP backend
 
-The Django backend exposes authenticated APIs over the existing PostGIS models.
-Authorized users can create and update operational records; important transaction
-history is retained using void, cancel, resolve, or deactivate actions instead of
-hard deletion.
+The backend supplies the records, relationships and access controls behind the
+KTDA Spatial Supply Chain Intelligence Platform (KSSCIP). Built with Django,
+Django REST Framework and GeoDjango, it serves authenticated APIs backed by
+PostgreSQL and PostGIS.
 
-## Local setup
+> **Development status:** KSSCIP is being built feature by feature. The backend
+> provides the domain models and APIs that support the current farmer
+> experience and the next stages of the platform; an available endpoint does
+> not mean its frontend workflow is complete.
 
-Use the Python environment that has Django, Django REST Framework, and the PostgreSQL
-driver installed. From the project directory, create a local environment file from
-the template, then edit `.env` to set your database password and a stable development
-secret:
+For the project story and setup from the repository root, see the
+[root README](../../README.md). The [architecture guide](../../docs/architecture-and-security.md)
+describes the request flow, role model and current product boundary.
+
+## What the backend is for
+
+The tea supply-chain records belong to distinct business areas: accounts,
+geography, farmers, collections, logistics, processing, finance and
+intelligence. Keeping them in one Django project with separate domain apps
+allows the API to connect these records without making the map or frontend a
+second source of truth.
+
+GeoDjango models store factory and buying-centre points in PostGIS. The current
+Farmer model has no point field; farmer coordinates must not be inferred from a
+centre or factory.
+
+## Start the API locally
+
+Requirements include Python, PostgreSQL with PostGIS and the GDAL/GEOS
+libraries used by GeoDjango. From PowerShell:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-`.env` is ignored by Git. Never commit database credentials or production secrets.
-In production, set `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, and the database
-variables; production mode also enables secure session/CSRF cookies and HTTPS
-redirects.
-
-Run the API:
+Set local database values and a development-only `DJANGO_SECRET_KEY` in `.env`.
+The file is ignored by Git; never commit secrets.
 
 ```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 python manage.py check
+python manage.py migrate
 python manage.py runserver
 ```
 
-The API uses the existing database and migrations. If the model/migration check
-reports changes, review those changes before running any migration.
+The API is available at `http://127.0.0.1:8000/api/v1/`. If migrations report
+model changes, inspect them before applying them to a database with valuable
+data.
 
-## Authentication
+## Authentication and a browser session
 
-The API accepts Django session authentication and HTTP Basic authentication. For a
-React app, the session flow is:
+The React client uses Django sessions and CSRF protection:
 
-1. `GET /api/v1/accounts/csrf/` to obtain a CSRF cookie and token.
-2. `POST /api/v1/accounts/login/` with JSON `{"username": "...", "password": "..."}`,
-   the CSRF token in `X-CSRFToken`, and cookies enabled.
-3. Use the same session cookies for API requests.
-4. `GET /api/v1/accounts/me/` returns the signed-in user and assigned data scope.
-5. `POST /api/v1/accounts/logout/` to end the session (also requires CSRF).
+1. `GET /api/v1/accounts/csrf/` obtains the CSRF cookie and token.
+2. `POST /api/v1/accounts/login/` submits the username and password with the
+   token in `X-CSRFToken`.
+3. Keep the session cookie for subsequent requests.
+4. `GET /api/v1/accounts/me/` reports the signed-in user and assigned scope.
+5. `POST /api/v1/accounts/logout/` ends the session and requires CSRF.
 
-Use a same-origin frontend proxy during development, or configure the deployment
-proxy to allow the frontend origin and credentials. Do not send Basic credentials
-over an unencrypted connection.
+The backend also accepts HTTP Basic authentication for API clients. Do not send
+Basic credentials over an unencrypted connection. Session authentication is
+checked first so a fresh browser request receives a normal `401` rather than an
+unexpected browser password prompt.
 
-Session authentication is checked before Basic authentication. Unauthenticated
-requests return a `Session` challenge, avoiding an unexpected browser Basic-auth
-prompt; clients using HTTP Basic can continue to send an `Authorization` header.
+To browse the API in a browser, sign in at
+`http://127.0.0.1:8000/api-auth/login/` first. A protected endpoint opened in a
+fresh browser session returns `401` because the browser has no authenticated
+session. If `/api/v1/accounts/me/` works but a specific endpoint returns `403`,
+the user is signed in but their role is not permitted to access that resource.
 
-### Browsing the API in a web browser
+## API map
 
-Opening an API URL directly in a fresh browser session does not send a username and
-password, so a `401 Unauthorized` is expected. For the browsable API:
+All routes begin with `/api/v1/`. List endpoints use page-number pagination,
+with 100 records per page by default.
 
-1. Set a password for the seeded HQ account using the command below.
-2. Open `http://127.0.0.1:8000/api-auth/login/` and sign in. Successful login
-   redirects to `/api/v1/accounts/me/`, which displays your account, role, and scope.
-3. From there, open another API URL in the same browser to browse it.
+| Route prefix | Resources |
+| --- | --- |
+| `accounts/` | CSRF, login/logout, current user, users, roles and scopes |
+| `geography/` | Counties, factories and buying centres |
+| `farmers/` | Farmers, assignments and farmer summary |
+| `collections/` | Delivery records, centre summaries and factory receipts |
+| `logistics/` | Drivers, vehicles, routes, route stops and trips |
+| `processing/` | Batches, production, tea lots and allocations |
+| `finance/` | Farmer payments, tea sales and export shipments |
+| `intelligence/` | Map, dashboards, alerts and audit logs |
 
-The SQL seed gives every demo account an unusable password (the stored value starts
-with `!`); it does not define a shared/default login password. From the project
-directory, with `.env` configured for the database, set an HQ password interactively:
+Useful summary endpoints include:
+
+- `GET /api/v1/farmers/farmers/summary/?period=30` returns scoped farmer and
+  collection indicators, facility aggregates and available filters. Supported
+  periods are `7`, `30`, `90` and `all`. Search, status, factory and
+  buying-centre filters also constrain the summary.
+- `GET /api/v1/intelligence/map/` returns GeoJSON facility features.
+- `GET /api/v1/intelligence/dashboard/` and
+  `GET /api/v1/intelligence/dashboard/factories/{factory_id}/` return scoped
+  intelligence aggregates.
+
+Resource-specific search, ordering, filtering, write and deletion behavior is
+defined by the relevant viewset and permissions. Do not assume every endpoint
+supports every HTTP method.
+
+## Roles, scope and demo accounts
+
+Every business-data request is authenticated and checked against the user's
+`UserScope`. The backend—not the React menu—enforces these boundaries.
+
+| Seed username | Role and assigned scope | Access in the demo |
+| --- | --- | --- |
+| `hq.demo@ktda.local` | `HQ_ADMIN`, network | Network-wide data and HQ-authorized administration |
+| `manager1@demo.local` | `FACTORY_MANAGER`, factory 1 (Mudete) | Assigned factory and permitted descendant records |
+| `manager2@demo.local` | `FACTORY_MANAGER`, factory 2 (Chebut) | Assigned factory and permitted descendant records |
+| `manager3@demo.local` | `FACTORY_MANAGER`, factory 3 (Kaptumo) | Assigned factory and permitted descendant records |
+| `clerk1@demo.local` | `CENTRE_CLERK`, centre 1 (Kwashem) | Assigned centre and permitted related records |
+| `clerk2@demo.local` | `CENTRE_CLERK`, centre 2 (Mudete Collection Centre) | Assigned centre and permitted related records |
+| `clerk3@demo.local` | `CENTRE_CLERK`, centre 3 (Wasundi) | Assigned centre and permitted related records |
+| `farmer.demo@demo.local` | `FARMER`, farmer record 1 | Own farmer-scoped records |
+
+The SQL file does not supply usable passwords. Set a local password
+interactively after loading the seed:
 
 ```powershell
 python manage.py changepassword hq.demo@ktda.local
 ```
 
-Use the password you just set when logging in. Do not paste the stored value from
-the SQL file into the password field. If `/api/v1/accounts/me/` succeeds but an
-endpoint responds `403 Forbidden`, you are authenticated but that role is not
-authorized for that endpoint. `/api/v1/accounts/scopes/` is HQ-only.
+Replace the username to configure another seeded account. `/api/v1/accounts/scopes/`
+is HQ-only. Payment access is restricted to HQ and the relevant farmer; sales,
+exports and audit access have narrower role rules. For the full access model,
+see the [architecture and security guide](../../docs/architecture-and-security.md).
 
-## API endpoints
+## Data integrity and lifecycle
 
-All collection endpoints are paginated (100 records per page; use `?page=2`):
+The API validates spatial input as WGS84/SRID 4326. Point geometries can be
+provided as GeoJSON:
 
-- `/api/v1/geography/counties/`, `/factories/`, `/buying-centres/`
-- `/api/v1/farmers/farmers/`, `/assignments/`
-- `/api/v1/collections/records/`, `/centre-summaries/`, `/factory-receipts/`
-- `/api/v1/logistics/drivers/`, `/vehicles/`, `/routes/`, `/route-stops/`, `/trips/`
-- `/api/v1/processing/batches/`, `/production/`, `/tea-lots/`, `/allocations/`
-- `/api/v1/finance/farmer-payments/`, `/tea-sales/`, `/export-shipments/`
-- `/api/v1/intelligence/alerts/`, `/audit-logs/`
-
-Summary, spatial, and dashboard endpoints:
-
-- `GET /api/v1/farmers/farmers/summary/?period=30` returns farmer counts,
-  represented centres, scoped collection activity, green-leaf weight, available
-  factory/centre filters, and facility map aggregates. Supported periods are `7`,
-  `30`, `90`, and `all`. Search, status, factory, and buying-centre filters also
-  constrain the summary and map aggregates, matching the farmer directory.
-- `GET /api/v1/intelligence/map/` returns GeoJSON factory and buying-centre features.
-- `GET /api/v1/intelligence/dashboard/` returns network metrics available from the
-  stored records.
-- `GET /api/v1/intelligence/dashboard/factories/{factory_id}/` returns scoped
-  factory metrics.
-
-  The HQ farmer directory uses the summary endpoint for its map, KPIs, and attribute
-  table. Factory and buying-centre points are based on stored facility coordinates;
-  farmer coordinates and routes are not inferred or fabricated. API scope remains
-  enforced by Django for every request.
-
-Use `?search=...`, documented per-resource filters, and `?ordering=field` to filter
-or order list responses. Geography APIs serialize geometries as GeoJSON.
-
-## Access boundaries and data limitations
-
-Every business-data endpoint requires authentication and applies the user's
-`UserScope`. HQ administrators receive network access; factory managers, centre
-clerks, and farmers are limited to their assigned scope. Payment details are
-restricted to HQ administrators and the relevant farmer. Sales and export records
-are HQ-only; audit logs are HQ-only.
-Farmer contact placeholders are returned only to HQ administrators and the farmer
-associated with that record.
-
-### Accounts in the supplied SQL seed
-
-These are usernames only; **the SQL seed does not contain usable passwords**. To
-log in as one of them, run `manage.py changepassword <username>` first. The scope
-assignments below are from `ktda_data.sql`:
-
-| Username | Seeded role and scope | What the account can access |
-| --- | --- | --- |
-| `hq.demo@ktda.local` | `HQ_ADMIN`, network | Network-wide data; HQ account, role, scope, finance, and audit APIs. Use this account to browse `/api/v1/accounts/scopes/`. |
-| `manager1@demo.local` | `FACTORY_MANAGER`, factory 1 (Mudete Tea Factory) | Its factory and descendant records, subject to each endpoint's role permissions. |
-| `manager2@demo.local` | `FACTORY_MANAGER`, factory 2 (Chebut Tea Factory) | Its factory and descendant records, subject to each endpoint's role permissions. |
-| `manager3@demo.local` | `FACTORY_MANAGER`, factory 3 (Kaptumo Tea Factory) | Its factory and descendant records, subject to each endpoint's role permissions. |
-| `clerk1@demo.local` | `CENTRE_CLERK`, centre 1 (Kwashem Tea Buying Centre) | Its assigned centre and associated farmers; no HQ-only finance, user/scope administration, or audit access. |
-| `clerk2@demo.local` | `CENTRE_CLERK`, centre 2 (Mudete Tea Collection Centre) | Its assigned centre and associated farmers; no HQ-only finance, user/scope administration, or audit access. |
-| `clerk3@demo.local` | `CENTRE_CLERK`, centre 3 (Wasundi Tea Buying Centre) | Its assigned centre and associated farmers; no HQ-only finance, user/scope administration, or audit access. |
-| `farmer.demo@demo.local` | `FARMER`, farmer record 1 | Own farmer-scoped records; eligible to view their payment details. |
-
-Roles describe broad access, but endpoints can apply narrower read/write rules.
-For example, `CENTRE_CLERK` cannot access the scopes list, and only HQ can access
-audit logs. Check `/api/v1/accounts/me/` after login to see the account's actual
-role and scope.
-
-The geography, farmer, collection, logistics, processing, finance, alert, and HQ
-account-management resources support writes according to their role policies.
-Summary/derived endpoints, farmer assignments, the map, dashboard, and audit logs
-are read-only. Finance and user/role/scope administration are restricted to HQ as
-specified by the API permissions.
-
-DELETE does not always mean permanent removal. Users, factories, buying centres,
-farmers, drivers, vehicles, routes, trips, collections, and alerts are
-deactivated, voided, cancelled, or resolved. Financial and processing history and
-route stops reject hard deletion. Other protected records return a conflict if
-referenced. Every successful API write creates an append-only audit entry.
-
-Factory and buying-centre location fields accept GeoJSON, for example
-`{"type":"Point","coordinates":[34.9,-0.3]}`, or Google Maps-style
-`{"latitude":-0.3,"longitude":34.9}`. GeoJSON coordinate order is
-`[longitude, latitude]`; values are validated as WGS84/SRID 4326 and stored on the
-individual location record, not in `.env`.
-
-Seeded accounts whose passwords were not imported must have passwords configured
-before login. Use Django's `manage.py changepassword <username>` command. New
-accounts can be created through the HQ-only user API; assign each account a matching
-role and scope through `/api/v1/accounts/scopes/` before it can access the API. Do
-not reuse the sample/test passwords.
-
-## Tests
-
-```powershell
-python manage.py test
-python manage.py makemigrations --check --dry-run
+```json
+{"type":"Point","coordinates":[34.9,-0.3]}
 ```
 
-The test runner creates and removes a separate test database; it does not modify
-the configured operational database.
+GeoJSON coordinate order is `[longitude, latitude]`. The geography endpoints
+also accept the documented `{"latitude":-0.3,"longitude":34.9}` form.
+
+Write access depends on role and resource. Derived summaries, maps, dashboards
+and audit logs are read-only. Where deleting a record would erase operational
+history, the API may deactivate, void, cancel or resolve it instead; some
+financial and processing records cannot be hard-deleted. Consult the model,
+viewset and tests before relying on a particular lifecycle action.
+
+The seed file's own notes identify farmer identities and most operational
+activity as synthetic. Treat assignments as demo assumptions until verified.
+`ktda_data.sql` is a one-time import for a migrated development database, is not
+idempotent and must not be run against a populated or production database.
+
+## Validate backend changes
+
+```powershell
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test
+```
+
+The Django test runner uses a separate test database. Confirm the active
+settings before manual imports or migrations.
