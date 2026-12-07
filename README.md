@@ -7,7 +7,7 @@
 KSSCIP is a spatial intelligence platform concept for connecting farmers, tea
 buying centres, collection activity, transport and factories through the places
 and relationships that link them. It is designed to add geographic context to
-operational records—not to replace the systems that create those records.
+operational records-not to replace the systems that create those records.
 
 <p align="center">
   <img src="frontend/ktda_frontend/src/assets/images/optimized/landingpage.png" alt="KSSCIP landing page" width="32%">
@@ -29,7 +29,7 @@ struggle to see whether a delivery had been recorded, what happened to the tea
 after collection, or when payment processing would begin. Those experiences
 made visibility, time and trust the starting point for this project.
 
-They are the motivation behind KSSCIP—not a claim that every farmer has the
+They are the motivation behind KSSCIP-not a claim that every farmer has the
 same experience or that existing KTDA systems do not already address parts of
 it.
 
@@ -63,7 +63,7 @@ connected view to investigate questions such as:
 - How do collection, processing, production and financial records relate?
 - Where could better coordination improve the use of time and resources?
 
-These are operational, accountability and financial-performance questions—not
+These are operational, accountability and financial-performance questions-not
 just mapping questions. Any discrepancy or unusual pattern should prompt
 evidence-based review; it must not be treated as automatic proof of wrongdoing.
 
