@@ -228,7 +228,7 @@ python manage.py changepassword hq.demo@ktda.local
 The backend guide lists the other seeded accounts. Do not use demo accounts or
 passwords in a deployed environment.
 
-> **Database caution:** load `ktda_data.sql` only into a suitable development
+> **Database caution:** load `ktda_data.sql` only into a suitable development. Ensure Postgis extension is created first if using postgres.
 > database, after migrations and a backup. The file is a one-time demo import;
 > it is not idempotent and must not be loaded into a populated or production
 > database.
