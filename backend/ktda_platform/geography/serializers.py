@@ -5,7 +5,7 @@ from django.contrib.gis.geos.error import GEOSException
 from rest_framework import serializers
 
 from geography.models import BuyingCentre, County, Factory
-from ktda_platform.api import ValidatedModelSerializer
+from ktda_platform.api import ValidatedModelSerializer, get_user_scope
 
 
 def geometry_to_geojson(value):
@@ -91,6 +91,7 @@ class CountySerializer(ValidatedModelSerializer):
 
 class FactorySerializer(ValidatedModelSerializer):
     location = GeoJSONField()
+    county_name = serializers.CharField(source="county.name", read_only=True)
     scope_field_map = {"FACTORY_MANAGER": ("pk", "factory_id")}
 
     class Meta:
@@ -100,8 +101,120 @@ class FactorySerializer(ValidatedModelSerializer):
 
 class BuyingCentreSerializer(ValidatedModelSerializer):
     location = GeoJSONField()
-    scope_field_map = {"FACTORY_MANAGER": ("factory_id", "factory_id")}
+    county_name = serializers.CharField(source="county.name", read_only=True)
+    factory_detail = FactorySerializer(source="factory", read_only=True)
+    farmer_count = serializers.IntegerField(read_only=True)
+    active_farmer_count = serializers.IntegerField(read_only=True)
+    collection_record_count = serializers.IntegerField(
+        read_only=True, allow_null=True
+    )
+    green_leaf_collected_kg = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        read_only=True,
+        allow_null=True,
+    )
+    dispatched_weight_kg = serializers.SerializerMethodField()
+    received_weight_kg = serializers.SerializerMethodField()
+    scope_field_map = {
+        "FACTORY_MANAGER": ("factory_id", "factory_id"),
+        "CENTRE_CLERK": ("pk", "buying_centre_id"),
+    }
 
     class Meta:
         model = BuyingCentre
         fields = "__all__"
+
+    def get_fields(self):
+        fields = super().get_fields()
+        request = self.context.get("request")
+        if request is None:
+            return fields
+        scope = get_user_scope(request.user)
+        role_code = "HQ_ADMIN" if scope is None else scope.role.role_code
+        if role_code in {"FACTORY_MANAGER", "CENTRE_CLERK"}:
+            for name in (
+                "code",
+                "name",
+                "county",
+                "factory",
+                "location",
+                "status",
+                "source_record_type",
+                "assignment_source",
+                "assignment_verification_status",
+                "assignment_basis",
+                "assignment_is_synthetic",
+                "verified_at",
+            ):
+                fields[name].read_only = True
+        return fields
+
+    def to_internal_value(self, data):
+        request = self.context.get("request")
+        if request is not None:
+            scope = get_user_scope(request.user)
+            role_code = "HQ_ADMIN" if scope is None else scope.role.role_code
+            protected_fields = {
+                "code",
+                "name",
+                "county",
+                "factory",
+                "location",
+                "status",
+                "source_record_type",
+                "assignment_source",
+                "assignment_verification_status",
+                "assignment_basis",
+                "assignment_is_synthetic",
+                "verified_at",
+            }
+            if role_code in {"FACTORY_MANAGER", "CENTRE_CLERK"}:
+                submitted_protected_fields = (
+                    protected_fields.intersection(data.keys())
+                    if hasattr(data, "keys")
+                    else set()
+                )
+                if submitted_protected_fields:
+                    raise serializers.ValidationError(
+                        {
+                            field: "This master-data field requires an authorised change request."
+                            for field in sorted(submitted_protected_fields)
+                        }
+                    )
+        return super().to_internal_value(data)
+
+    def validate(self, attrs):
+        if (
+            self.instance is not None
+            and "factory" in attrs
+            and attrs["factory"].pk != self.instance.factory_id
+        ):
+            raise serializers.ValidationError(
+                {"factory": "Factory transfers require a separate approved assignment workflow."}
+            )
+        return super().validate(attrs)
+
+    def _can_view_receipts(self):
+        if hasattr(self, "_receipt_access"):
+            return self._receipt_access
+
+        request = self.context.get("request")
+        if request is None:
+            return False
+        scope = get_user_scope(request.user)
+        self._receipt_access = (
+            scope is None
+            or scope.role.role_code in {"HQ_ADMIN", "FACTORY_MANAGER"}
+        )
+        return self._receipt_access
+
+    def get_dispatched_weight_kg(self, instance):
+        if not self._can_view_receipts():
+            return None
+        return getattr(instance, "attributed_dispatched_kg", None)
+
+    def get_received_weight_kg(self, instance):
+        if not self._can_view_receipts():
+            return None
+        return getattr(instance, "attributed_received_kg", None)

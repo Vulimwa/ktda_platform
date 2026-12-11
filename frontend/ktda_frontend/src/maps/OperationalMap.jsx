@@ -55,6 +55,11 @@ function toPoint(location) {
 }
 
 function makePopupTemplate(location) {
+  const activityLabel = (label) => (
+    location.collection_period_label
+      ? `${label} · ${location.collection_period_label}`
+      : label
+  )
   const fieldInfos = [
     { fieldName: 'farmer_count', label: 'Connected farmers' },
     { fieldName: 'active_farmers', label: 'Active farmers' },
@@ -67,11 +72,14 @@ function makePopupTemplate(location) {
   }
 
   fieldInfos.push(
-    { fieldName: 'farmers_with_collection_activity', label: 'Farmers with collections' },
-    { fieldName: 'collection_count', label: 'Deliveries' },
+    {
+      fieldName: 'farmers_with_collection_activity',
+      label: activityLabel('Farmers with collections'),
+    },
+    { fieldName: 'collection_count', label: activityLabel('Deliveries') },
     {
       fieldName: 'green_leaf_kg',
-      label: 'Green leaf (kg)',
+      label: activityLabel('Green leaf (kg)'),
       format: { digitSeparator: true, places: 3 },
     },
   )
@@ -90,12 +98,10 @@ function makePopupTemplate(location) {
 }
 
 function openFeaturePopup(view, graphic) {
-  const open = () => view.openPopup({
+  view.openPopup({
     features: [graphic],
     location: graphic.geometry,
   })
-
-  return view.popup?.visible ? view.closePopup().then(open) : open()
 }
 
 function fitLocations(view, locations) {

@@ -18,6 +18,9 @@ from ktda_platform.common import (
 class Driver(Record):
     full_name = models.CharField(max_length=150)
     licence_number = models.CharField(max_length=40, unique=True)
+    home_factory = fk(
+        "geography.Factory", "drivers", null=True, blank=True
+    )
     status = models.CharField(
         max_length=10, choices=ActiveStatus, default=ActiveStatus.ACTIVE)
 
@@ -100,4 +103,13 @@ class VehicleTrip(Record):
         require({
             "route": (self.route.factory_id == self.factory_id, "Route belongs to another factory."),
             "vehicle": (self.vehicle.home_factory_id == self.factory_id, "Vehicle belongs to another factory."),
+            "driver": (self.driver.home_factory_id is None
+                       or self.driver.home_factory_id == self.factory_id,
+                       "Driver belongs to another factory."),
+            "vehicle_status": (self.vehicle.status == "active",
+                               "Trips require an active vehicle."),
+            "driver_status": (self.driver.status == "active",
+                              "Trips require an active driver."),
+            "route_status": (self.route.status == "active",
+                             "Trips require an active route."),
         })

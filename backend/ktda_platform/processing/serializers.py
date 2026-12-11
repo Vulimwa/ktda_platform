@@ -19,6 +19,13 @@ class ProductionRecordSerializer(ValidatedModelSerializer):
         model = ProductionRecord
         fields = "__all__"
 
+    def validate(self, attrs):
+        if self.instance is not None:
+            raise serializers.ValidationError(
+                {"non_field_errors": "Production records are immutable after creation."}
+            )
+        return super().validate(attrs)
+
 
 class TeaLotSerializer(ValidatedModelSerializer):
     scope_field_map = {"FACTORY_MANAGER": ("factory_id", "factory_id")}
@@ -26,6 +33,15 @@ class TeaLotSerializer(ValidatedModelSerializer):
     class Meta:
         model = TeaLot
         fields = "__all__"
+
+    def validate(self, attrs):
+        if self.instance is not None and (
+            self.instance.allocations.exists() or self.instance.sales.exists()
+        ):
+            raise serializers.ValidationError(
+                {"non_field_errors": "Allocated or sold tea lots cannot be edited."}
+            )
+        return super().validate(attrs)
 
 
 class TeaLotAllocationSerializer(ValidatedModelSerializer):
@@ -36,3 +52,14 @@ class TeaLotAllocationSerializer(ValidatedModelSerializer):
     class Meta:
         model = TeaLotAllocation
         fields = "__all__"
+
+    def validate(self, attrs):
+        if (
+            self.instance is not None
+            and "tea_lot" in attrs
+            and attrs["tea_lot"].pk != self.instance.tea_lot_id
+        ):
+            raise serializers.ValidationError(
+                {"tea_lot": "An allocation cannot be moved to another tea lot."}
+            )
+        return super().validate(attrs)

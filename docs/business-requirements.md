@@ -109,18 +109,54 @@ The repository currently provides:
   collections, logistics, processing, finance and intelligence.
 - Data scope enforcement for the four implemented user roles.
 - A React public landing page and protected workspace navigation.
-- Farmer directory and profile workflows, including a HQ map of stored factory
-  and buying-centre points and filter-aware summary indicators.
+- Farmer directory and profile workflows, including spatial context and
+  navigation through the farmer-to-centre-to-factory relationship.
+- A map-backed buying-centre directory and centre profiles with farmer,
+  collection, receipt, route-stop and recorded-trip context.
+- A logistics workspace with transport summaries, searchable record lists,
+  trip status/date/relationship filters and trip drill-downs to ordered route
+  stops, linked collections and factory receipts. Planned-trip dates are not
+  presented as confirmed arrival schedules.
+- A factory directory and profiles for assigned centres, linked transport,
+  receipts, processing, production, tea lots and lot allocations. Factory
+  assignments remain operational links, not verified legal catchments.
+- Network overview and spatial intelligence views backed by scoped dashboard
+  and GeoJSON APIs, including an HQ factory comparison using the same
+  all-record reporting window.
+- An HQ exception view of persisted open alerts and an audit-log view backed by
+  the restricted, read-only audit API. The application does not generate
+  automatic anomaly alerts from synthetic records.
+- Paginated collection, processing and finance record explorers for roles
+  allowed to access those endpoints. Collected, dispatched, received,
+  processed and made-tea quantities remain distinct.
+- Current-page CSV export for filtered logistics and operational record
+  tables. Exports contain only records already returned within the user's
+  authorized API scope.
+- Role-aware create, edit and controlled deactivation actions in the React
+  workspaces for the resources whose APIs currently permit those operations.
+  The shared form uses the existing session authentication and CSRF flow;
+  backend permissions remain authoritative and successful writes are audited.
+- Server-side dashboard aggregates for scoped logistics, collection, receipt,
+  processing, production and tea-lot records. Factory operation totals are
+  restricted to head-office and factory-manager roles.
 - Demonstration records in `backend/ktda_platform/ktda_data.sql`.
 
-The other workspace sections are currently API-resource entry points rather
-than complete operational dashboards. The requirements below remain proposals
-or future work unless the code and data sources are completed and verified:
+User administration now includes account and role-scope forms for HQ users.
+Factory comparisons currently use all recorded data because the dashboard API
+does not offer a shared date-range filter; do not interpret them as
+period-specific performance rankings.
+The broader requirements below remain proposals or future work unless the code
+and data sources are completed and verified:
 
+- Approval queues for farmer registrations and sensitive master-data changes;
+  farmer self-service correction, transfer, delivery-dispute and payment-query
+  workflows; a complete maker-checker financial correction process; and
+  consistent correction/reversal workflows for posted transactions.
 - EWS or SAP integration and automated synchronization.
 - Live GPS, vehicle ETA, driver workflows and offline mobile operation.
 - Authoritative farmer/farm coordinates or official catchment boundaries.
-- Route optimization, forecasting, AI, notifications and anomaly detection.
+- Route optimization, forecasting, AI, notifications and automatic anomaly
+  detection.
 - National production deployment, service-level commitments and operational
   monitoring.
 

@@ -9,6 +9,9 @@ import { useAuth } from './auth/useAuth.jsx'
 import { moduleEndpoint, moduleForRole, modulesForRole, roleLabel, scopeLabel } from './auth/access.jsx'
 import FarmerDirectory from './features/farmers/FarmerDirectory.jsx'
 import FarmerProfilePage from './features/farmers/FarmerProfilePage.jsx'
+import BuyingCentreDirectory from './features/centres/BuyingCentreDirectory.jsx'
+import BuyingCentreProfilePage from './features/centres/BuyingCentreProfilePage.jsx'
+import OperationalWorkspaces from './features/operations/OperationalWorkspaces.jsx'
 import farmersImage from './assets/images/optimized/tea-pickers.webp'
 import buyingCentreImage from './assets/images/optimized/buying-centre.webp'
 import truckImage from './assets/images/optimized/tea-transport.webp'
@@ -230,8 +233,8 @@ function WorkspaceLayout() {
   const [logoutError, setLogoutError] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const modules = modulesForRole(user.role)
-  const isHeadOfficeFarmerMap = user.role === 'HQ_ADMIN'
-    && location.pathname === '/workspace/farmers'
+  const isHeadOfficeMap = user.role === 'HQ_ADMIN'
+    && ['/workspace/farmers', '/workspace/centres', '/workspace/spatial'].includes(location.pathname)
 
   async function handleLogout() {
     setLogoutError('')
@@ -257,7 +260,7 @@ function WorkspaceLayout() {
           </button>
         </div>
       </header>
-      <div className={`workspace-body${sidebarCollapsed ? ' workspace-body-collapsed' : ''}`}>
+      <div className={`workspace-body${sidebarCollapsed ? ' workspace-body-collapsed' : ''}${isHeadOfficeMap ? ' workspace-body-map' : ''}`}>
         <aside className={`workspace-sidebar${sidebarCollapsed ? ' workspace-sidebar-collapsed' : ''}`}>
           <div className="sidebar-heading">
             <p className="sidebar-label">Workspace</p>
@@ -295,7 +298,7 @@ function WorkspaceLayout() {
             </div>
           </div>
         </aside>
-        <main className={`workspace-main${isHeadOfficeFarmerMap ? ' workspace-main-map' : ''}`}>
+        <main className={`workspace-main${isHeadOfficeMap ? ' workspace-main-map' : ''}`}>
           {logoutError && <p className="inline-error" role="alert">{logoutError}</p>}
           <Outlet />
         </main>
@@ -324,8 +327,18 @@ function WorkspaceSection() {
       : <FarmerDirectory />
   }
 
+  if (section === 'centres') {
+    return recordId
+      ? <BuyingCentreProfilePage centreId={recordId} />
+      : <BuyingCentreDirectory />
+  }
+
   if (section === 'profile') {
     return <FarmerProfilePage farmerId={user.scope?.farmer_id} ownProfile />
+  }
+
+  if (['overview', 'factories', 'logistics', 'spatial', 'collections', 'processing', 'finance', 'audit', 'users'].includes(section)) {
+    return <OperationalWorkspaces section={section} />
   }
 
   const additionalEndpoints =

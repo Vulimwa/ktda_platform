@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth.jsx'
 import Icon from '../../components/Icon.jsx'
+import ResourceEditor from '../../components/ResourceEditor.jsx'
 import FarmerMapDirectory from './FarmerMapDirectory.jsx'
 import { getFarmerSummary, listFarmers } from './farmerApi.jsx'
 import { farmerRequestMessage, formatFarmerDate, formatFarmerNumber } from './farmerFormat.jsx'
@@ -36,6 +37,7 @@ function FarmerDirectory() {
   const [selectedLocation, setSelectedLocation] = useState(null)
   const [listRetry, setListRetry] = useState(0)
   const [summaryRetry, setSummaryRetry] = useState(0)
+  const [farmerEditor, setFarmerEditor] = useState(null)
   const [directory, setDirectory] = useState({
     farmers: [],
     count: 0,
@@ -225,44 +227,62 @@ function FarmerDirectory() {
 
   if (isHeadOffice) {
     return (
-      <FarmerMapDirectory
-        attributeTableOpen={attributeTableOpen}
-        centres={filteredCentres}
-        directory={directory}
-        factories={factories}
-        filters={filters}
-        firstItem={firstItem}
-        focusLocationKey={focusLocationKey}
-        lastItem={lastItem}
-        mapLocations={mapLocations}
-        onChangePage={changePage}
-        onRetryDirectory={() => {
-          setDirectory((current) => ({ ...current, loading: true, error: '' }))
-          setListRetry((retry) => retry + 1)
-        }}
-        onRetrySummary={() => {
-          setSummary((current) => ({ ...current, loading: true, error: '' }))
-          setSummaryRetry((retry) => retry + 1)
-        }}
-        onSelectLocation={setSelectedLocation}
-        onToggleTable={() => setAttributeTableOpen((open) => !open)}
-        orderingRef={orderingRef}
-        pageCount={pageCount}
-        period={period}
-        periodLabel={periodLabel}
-        periodRef={periodRef}
-        searchRef={searchRef}
-        searchText={searchText}
-        selectedLocation={selectedMapLocation}
-        statusRef={statusRef}
-        summary={summary}
-        factoryRef={factoryRef}
-        centreRef={centreRef}
-      />
+      <>
+        <FarmerMapDirectory
+          attributeTableOpen={attributeTableOpen}
+          centres={filteredCentres}
+          directory={directory}
+          factories={factories}
+          filters={filters}
+          firstItem={firstItem}
+          focusLocationKey={focusLocationKey}
+          lastItem={lastItem}
+          mapLocations={mapLocations}
+          onChangePage={changePage}
+          onCreateFarmer={() => setFarmerEditor({ mode: 'create', record: null })}
+          onRetryDirectory={() => {
+            setDirectory((current) => ({ ...current, loading: true, error: '' }))
+            setListRetry((retry) => retry + 1)
+          }}
+          onRetrySummary={() => {
+            setSummary((current) => ({ ...current, loading: true, error: '' }))
+            setSummaryRetry((retry) => retry + 1)
+          }}
+          onSelectLocation={setSelectedLocation}
+          onToggleTable={() => setAttributeTableOpen((open) => !open)}
+          orderingRef={orderingRef}
+          pageCount={pageCount}
+          period={period}
+          periodLabel={periodLabel}
+          periodRef={periodRef}
+          searchRef={searchRef}
+          searchText={searchText}
+          selectedLocation={selectedMapLocation}
+          statusRef={statusRef}
+          summary={summary}
+          factoryRef={factoryRef}
+          centreRef={centreRef}
+        />
+        {farmerEditor && (
+          <ResourceEditor
+            canWrite
+            endpoint="/api/v1/farmers/farmers/"
+            mode={farmerEditor.mode}
+            onClose={() => setFarmerEditor(null)}
+            onSaved={() => {
+              setFarmerEditor(null)
+              setListRetry((retry) => retry + 1)
+              setSummaryRetry((retry) => retry + 1)
+            }}
+            title="farmer"
+          />
+        )}
+      </>
     )
   }
 
   return (
+    <>
     <section className="farmer-workspace" aria-labelledby="farmer-page-title">
       <header className="farmer-page-heading">
         <div>
@@ -270,6 +290,12 @@ function FarmerDirectory() {
           <h1 id="farmer-page-title">Farmer directory</h1>
           <p>Explore farmers and their verified connections to centres and factories.</p>
         </div>
+        {['HQ_ADMIN', 'FACTORY_MANAGER', 'CENTRE_CLERK'].includes(user.role) && (
+          <calcite-button
+            onClick={() => setFarmerEditor({ mode: 'create', record: null })}
+            scale="s"
+          >Register farmer</calcite-button>
+        )}
         <label className="farmer-period-field">
           <span>Activity period</span>
           <calcite-select ref={periodRef} value={period} scale="m">
@@ -488,6 +514,21 @@ function FarmerDirectory() {
         )}
       </section>
     </section>
+    {farmerEditor && (
+      <ResourceEditor
+        canWrite
+        endpoint="/api/v1/farmers/farmers/"
+        mode={farmerEditor.mode}
+        onClose={() => setFarmerEditor(null)}
+        onSaved={() => {
+          setFarmerEditor(null)
+          setListRetry((retry) => retry + 1)
+          setSummaryRetry((retry) => retry + 1)
+        }}
+        title="farmer"
+      />
+    )}
+    </>
   )
 }
 

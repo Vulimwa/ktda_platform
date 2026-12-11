@@ -1,6 +1,6 @@
 """processing app models."""
 from django.contrib.gis.db import models
-from django.db.models import F, Q
+from django.db.models import F, Q, Sum
 
 from ktda_platform.common import (
     Record,
@@ -74,5 +74,10 @@ class TeaLotAllocation(Record):
         ]
 
     def clean(self):
+        allocated = self.tea_lot.allocations.exclude(pk=self.pk).aggregate(
+            total=Sum("allocated_kg")
+        )["total"] or ZERO
         require({"production_record": (self.production_record.factory_id == self.tea_lot.factory_id,
-                                       "Lot and production belong to different factories.")})
+                                       "Lot and production belong to different factories."),
+                 "allocated_kg": (allocated + self.allocated_kg <= self.tea_lot.quantity_kg,
+                                  "Allocations exceed the available tea lot quantity.")})

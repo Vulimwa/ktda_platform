@@ -6,8 +6,8 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import Role, User, UserScope
-from farmers.models import Farmer
+from accounts.models import AuditLog, Role, User, UserScope
+from farmers.models import Farmer, FarmerAssignment
 from geography.models import BuyingCentre, County, Factory
 from leaf_collections.models import CollectionRecord
 from logistics.models import Driver, Route, Vehicle, VehicleTrip
@@ -45,6 +45,7 @@ class FarmerIntelligenceAPITests(TestCase):
             buying_centre=self.centre,
             registration_date="2025-01-01",
             contact_placeholder="private-contact",
+            status=Farmer.Status.ACTIVE,
         )
         self.inactive_farmer = Farmer.objects.create(
             code="FARMER-INACTIVE-TEST",
@@ -79,6 +80,7 @@ class FarmerIntelligenceAPITests(TestCase):
             county=self.county,
             buying_centre=self.other_centre,
             registration_date="2025-01-03",
+            status=Farmer.Status.ACTIVE,
         )
 
         user = User.objects.create_user(
@@ -250,6 +252,100 @@ class FarmerIntelligenceAPITests(TestCase):
         )
         self.assertEqual(outside_response.status_code, 200)
         self.assertEqual(outside_response.data["count"], 0)
+
+    def test_farmer_registration_requires_submission_and_scoped_manager_approval(self):
+        created = self.client.post(
+            "/api/v1/farmers/farmers/",
+            {
+                "code": "FARMER-REGISTRATION-WORKFLOW",
+                "farmer_number": "FARMER-REGISTRATION-1",
+                "full_name": "New Farmer",
+                "county": self.county.pk,
+                "buying_centre": self.centre.pk,
+                "registration_date": "2026-12-11",
+                "status": Farmer.Status.ACTIVE,
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        farmer_id = created.data["id"]
+        self.assertEqual(created.data["status"], Farmer.Status.DRAFT)
+
+        premature_approval = self.client.post(
+            f"/api/v1/farmers/farmers/{farmer_id}/approve/",
+            {},
+            format="json",
+        )
+        self.assertEqual(premature_approval.status_code, 400)
+
+        submitted = self.client.post(
+            f"/api/v1/farmers/farmers/{farmer_id}/submit/",
+            {},
+            format="json",
+        )
+        self.assertEqual(submitted.status_code, 200, submitted.data)
+        self.assertEqual(submitted.data["status"], Farmer.Status.SUBMITTED)
+        submitted_edit = self.client.patch(
+            f"/api/v1/farmers/farmers/{farmer_id}/",
+            {"full_name": "Changed While Awaiting Review"},
+            format="json",
+        )
+        self.assertEqual(submitted_edit.status_code, 400)
+
+        approved = self.client.post(
+            f"/api/v1/farmers/farmers/{farmer_id}/approve/",
+            {},
+            format="json",
+        )
+        self.assertEqual(approved.status_code, 200, approved.data)
+        self.assertEqual(approved.data["status"], Farmer.Status.ACTIVE)
+        self.assertTrue(
+            FarmerAssignment.objects.filter(
+                farmer_id=farmer_id,
+                buying_centre=self.centre,
+                valid_to__isnull=True,
+            ).exists()
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(
+                action="approved",
+                model_label="farmers.farmer",
+                object_code="FARMER-REGISTRATION-WORKFLOW",
+            ).exists()
+        )
+
+    def test_farmer_assignment_cannot_be_rewritten_by_profile_update(self):
+        response = self.client.patch(
+            f"/api/v1/farmers/farmers/{self.active_farmer.pk}/",
+            {"buying_centre": self.other_centre.pk},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_farmer_deactivation_requires_manager_and_reason(self):
+        missing_reason = self.client.delete(
+            f"/api/v1/farmers/farmers/{self.active_farmer.pk}/"
+        )
+        self.assertEqual(missing_reason.status_code, 400)
+        self.assertEqual(self.active_farmer.status, Farmer.Status.ACTIVE)
+
+        deactivated = self.client.delete(
+            f"/api/v1/farmers/farmers/{self.active_farmer.pk}/",
+            {"reason": "Registration confirmed as duplicate."},
+            format="json",
+        )
+        self.assertEqual(deactivated.status_code, 204)
+        self.active_farmer.refresh_from_db()
+        self.assertEqual(self.active_farmer.status, Farmer.Status.INACTIVE)
+        audit = AuditLog.objects.get(
+            action="deactivated",
+            model_label="farmers.farmer",
+            object_code=self.active_farmer.code,
+        )
+        self.assertEqual(
+            audit.changes["reason"],
+            "Registration confirmed as duplicate.",
+        )
 
     def test_farmer_list_includes_known_geography_but_hides_contact_from_manager(self):
         response = self.client.get("/api/v1/farmers/farmers/")

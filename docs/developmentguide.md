@@ -96,24 +96,51 @@ details.
 
 ## Feature-by-feature development
 
-The current frontend focuses on farmer workflows and their spatial context.
+The farmer and buying-centre workspaces provide scoped directories, profiles
+and map context. The centre profile also shows collection trends, factory
+distribution, route stops and recorded trips. A route is associated with a
+centre through its ordered stops; it is not a permanent vehicle-to-centre
+assignment.
+
+The Logistics workspace reads scoped vehicle, driver, route, stop and trip
+records, summarizes actual trip states and drills into a trip's ordered stops,
+linked collections and factory receipt. Trip search supports factory, route,
+vehicle, driver, status and date-range filters. Planned trips are not ETAs.
+The Factories workspace connects current centre assignments to transport,
+receipts, processing batches, made-tea production, tea lots and allocations.
+Overview and Spatial intelligence reuse dashboard and GeoJSON APIs rather than
+storing a second copy of operational data. HQ users can compare factories,
+review persisted open alerts and inspect read-only audit history. Collections,
+processing and finance sections provide paginated record views, with backend
+authorization remaining the authority for access.
+Filtered logistics and domain record lists can export the currently loaded page
+as CSV; do not describe that action as an all-record report or bypass the
+paginated API scope.
+
+The workspaces also provide role-aware create/edit/deactivation controls for
+the operational resources whose API viewsets permit writes. Forms use the
+authenticated session/CSRF client and DRF OPTIONS metadata, and refresh their
+lists after successful writes. Consequential deactivation, cancellation and
+void operations require a reason and are audited. This does not yet implement
+all proposed approvals, correction requests, maker-checker financial actions,
+or personal farmer self-service flows. Confirm each resource's serializer,
+viewset permissions, lifecycle rules and tests before extending a form.
+
 Continue from that foundation instead of replacing working authentication or
-the workspace shell. A sensible sequence for further work is:
+the workspace shell. Keep factory receipt and processing totals server-side so
+they aggregate all scoped records rather than just the current table page.
+Display collected, dispatched, received and processed green leaf separately
+from made-tea output.
 
-1. Complete buying-centre intelligence using the existing geography, farmer and
-   collection APIs.
-2. Add transport workflows with a clear distinction between static routes,
-   recorded trips and any future telemetry.
-3. Build factory views around verified receipts, processing and production
-   records.
-4. Expand network-wide intelligence only when the underlying APIs and data
-   support the requested metric.
-5. Consider integrations and predictive analytics after data provenance,
-   authorization and operational ownership are established.
-
-These are development priorities, not claims that the modules are complete.
-See the [business requirements](business-requirements.md) and
-[architecture notes](architecture-and-security.md) for the current boundary.
+Transport views may show stored centre and factory points, trip status, assigned
+vehicle and driver, and recorded departure or arrival times. They must not
+present those records as live telemetry. Road geometry, GPS positions,
+confirmed schedules, per-stop ETAs and official catchment boundaries remain
+unavailable without authoritative sources. Factory comparison currently uses
+all-time aggregates because a shared reporting-period filter is not exposed by
+the dashboard API. Alert views show saved alert records only; they do not infer
+or generate anomalies. See the [business requirements](business-requirements.md)
+and [architecture notes](architecture-and-security.md) for the data boundary.
 
 ## Validate changes
 

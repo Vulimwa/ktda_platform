@@ -95,7 +95,7 @@ class RoleViewSet(ScopedModelViewSet):
     serializer_class = RoleSerializer
     allowed_roles = {"HQ_ADMIN"}
     write_roles = {"HQ_ADMIN"}
-    allow_hard_delete = True
+    allow_hard_delete = False
     search_fields = ["code", "role_code", "permissions_summary"]
     ordering_fields = ["code", "role_code"]
 

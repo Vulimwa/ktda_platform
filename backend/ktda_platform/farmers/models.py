@@ -4,7 +4,6 @@ from django.core.validators import MinValueValidator
 from django.db.models import F, Q
 
 from ktda_platform.common import (
-    ActiveStatus,
     EffectiveAssignment,
     Record,
     ZERO,
@@ -18,13 +17,20 @@ from ktda_platform.common import (
 class Farmer(Record):
     """Factory is derived from buying_centre.factory, so it cannot drift."""
 
+    class Status(models.TextChoices):
+        DRAFT = "draft"
+        SUBMITTED = "submitted"
+        ACTIVE = "active"
+        INACTIVE = "inactive"
+        REJECTED = "rejected"
+
     farmer_number = models.CharField(max_length=30, unique=True)
     full_name = models.CharField(max_length=150)
     county = fk("geography.County", "farmers")
     buying_centre = fk("geography.BuyingCentre", "farmers")
     registration_date = models.DateField()
     status = models.CharField(
-        max_length=10, choices=ActiveStatus, default=ActiveStatus.ACTIVE)
+        max_length=10, choices=Status, default=Status.DRAFT)
     farm_size_acres = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True,
                                           validators=[MinValueValidator(ZERO)])
     contact_placeholder = models.CharField(max_length=40, blank=True)

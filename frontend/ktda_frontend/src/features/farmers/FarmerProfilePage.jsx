@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth.jsx'
 import { moduleForRole } from '../../auth/access.jsx'
 import Icon from '../../components/Icon.jsx'
+import ResourceEditor from '../../components/ResourceEditor.jsx'
 import {
   getFarmer,
   listFarmerDeliveries,
@@ -50,6 +51,7 @@ function FarmerProfilePage({ farmerId, ownProfile = false }) {
     error: null,
     loading: true,
   })
+  const [farmerEditor, setFarmerEditor] = useState(null)
 
   useEffect(() => {
     if (!resolvedFarmerId) return undefined
@@ -186,8 +188,11 @@ function FarmerProfilePage({ farmerId, ownProfile = false }) {
     const module = feature.module
     if (!moduleForRole(user.role, module)) return
 
-    const parameter = module === 'centres' ? 'buying_centre' : 'factory'
-    navigate(`/workspace/${module}?${parameter}=${encodeURIComponent(feature.id)}`)
+    if (module === 'centres') {
+      navigate(`/workspace/centres/${feature.id}`)
+      return
+    }
+    navigate(`/workspace/factories?factory=${encodeURIComponent(feature.id)}`)
   }, [navigate, user.role])
 
   if (!resolvedFarmerId) {
@@ -245,11 +250,39 @@ function FarmerProfilePage({ farmerId, ownProfile = false }) {
     ? payments
     : { data: null, error: null }
   const centreRoute = moduleForRole(user.role, 'centres')
-    ? `/workspace/centres?buying_centre=${encodeURIComponent(centre?.id ?? '')}`
+    && centre?.id
+    ? `/workspace/centres/${centre.id}`
     : null
   const factoryRoute = moduleForRole(user.role, 'factories')
     ? `/workspace/factories?factory=${encodeURIComponent(factory?.id ?? '')}`
     : null
+  const canSubmitRegistration = ['HQ_ADMIN', 'FACTORY_MANAGER', 'CENTRE_CLERK']
+    .includes(user.role)
+  const canReviewRegistration = ['HQ_ADMIN', 'FACTORY_MANAGER'].includes(user.role)
+  const canEditFarmer = user.role === 'HQ_ADMIN'
+    || (
+      ['FACTORY_MANAGER', 'CENTRE_CLERK'].includes(user.role)
+      && farmer.status === 'draft'
+    )
+  const canDeactivateFarmer = ['HQ_ADMIN', 'FACTORY_MANAGER'].includes(user.role)
+    && farmer.status === 'active'
+  const farmerTransitions = farmer.status === 'submitted' && canReviewRegistration
+    ? [
+        { action: 'approve', label: 'Approve registration', fields: [] },
+        {
+          action: 'reject',
+          label: 'Reject',
+          fields: [{ name: 'reason', label: 'Rejection reason', type: 'textarea', required: true }],
+        },
+        {
+          action: 'return-for-correction',
+          label: 'Return for correction',
+          fields: [{ name: 'reason', label: 'Correction reason', type: 'textarea', required: true }],
+        },
+      ]
+    : ['draft', 'rejected'].includes(farmer.status) && canSubmitRegistration
+      ? [{ action: 'submit', label: 'Submit for verification', fields: [] }]
+      : []
 
   return (
     <section className="farmer-profile-page" aria-labelledby="farmer-profile-title">
@@ -268,7 +301,58 @@ function FarmerProfilePage({ farmerId, ownProfile = false }) {
         <span className={`farmer-status farmer-status-${farmer.status}`}>
           {farmer.status || 'Unavailable'}
         </span>
+        {(canEditFarmer || canDeactivateFarmer) && !ownProfile && (
+          <div className="resource-row-actions">
+            {canEditFarmer && (
+              <calcite-button
+                appearance="outline"
+                onClick={() => setFarmerEditor({ mode: 'edit', record: farmer })}
+                scale="s"
+              >Edit farmer</calcite-button>
+            )}
+            {canDeactivateFarmer && (
+              <calcite-button
+                appearance="outline"
+                onClick={() => setFarmerEditor({ mode: 'deactivate', record: farmer })}
+                scale="s"
+              >Deactivate</calcite-button>
+            )}
+          </div>
+        )}
+        {farmerTransitions.length > 0 && (
+          <div className="resource-row-actions">
+            {farmerTransitions.map((transition) => (
+              <calcite-button
+                appearance={transition.action === 'approve' ? 'solid' : 'outline'}
+                key={transition.action}
+                onClick={() => setFarmerEditor({
+                  mode: 'transition',
+                  record: farmer,
+                  transition,
+                })}
+                scale="s"
+              >{transition.label}</calcite-button>
+            ))}
+          </div>
+        )}
       </header>
+      {farmerEditor && (
+        <ResourceEditor
+          actionLabel="Deactivate"
+          canWrite
+          endpoint="/api/v1/farmers/farmers/"
+          mode={farmerEditor.mode}
+          transition={farmerEditor.transition}
+          onClose={() => setFarmerEditor(null)}
+          onSaved={() => {
+            setFarmerEditor(null)
+            setProfile((current) => ({ ...current, loading: true }))
+            setProfileRetry((retry) => retry + 1)
+          }}
+          record={farmerEditor.record}
+          title="farmer"
+        />
+      )}
 
       {assignmentIsSynthetic && (
         <calcite-alert open kind="warning" icon>

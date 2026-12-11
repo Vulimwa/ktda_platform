@@ -198,6 +198,35 @@ def _audit_snapshot(serializer, instance):
     return dict(serializer(instance).data)
 
 
+def _audit_scope(instance):
+    def related_value(obj, relation_names):
+        for relation_name in relation_names:
+            try:
+                related = getattr(obj, relation_name, None)
+            except ObjectDoesNotExist:
+                related = None
+            if related is not None:
+                return related
+        return None
+
+    centre = related_value(instance, ("buying_centre", "centre"))
+    if centre is None:
+        farmer = related_value(instance, ("farmer",))
+        if farmer is not None:
+            centre = related_value(farmer, ("buying_centre", "centre"))
+
+    factory = related_value(instance, ("factory",))
+    if factory is None and centre is not None:
+        factory = related_value(centre, ("factory",))
+
+    def reference(obj):
+        if obj is None:
+            return None
+        return {"id": obj.pk, "code": getattr(obj, "code", None)}
+
+    return {"factory": reference(factory), "centre": reference(centre)}
+
+
 def record_api_audit(actor, action, instance, changes):
     AuditLog.objects.create(
         actor=actor,
@@ -213,7 +242,7 @@ class ScopedModelViewSet(ScopedQuerysetMixin, viewsets.ModelViewSet):
     write_roles = {"HQ_ADMIN"}
     soft_delete_field = None
     soft_delete_value = None
-    allow_hard_delete = True
+    allow_hard_delete = False
     soft_delete_status = None
 
     def perform_create(self, serializer):
@@ -242,6 +271,16 @@ class ScopedModelViewSet(ScopedQuerysetMixin, viewsets.ModelViewSet):
             )
 
     def perform_destroy(self, instance):
+        reason = None
+        if self.soft_delete_field or self.soft_delete_status:
+            payload = self.request.data
+            raw_reason = payload.get("reason") if hasattr(payload, "get") else None
+            reason = raw_reason.strip() if isinstance(raw_reason, str) else ""
+            if not reason:
+                raise APIValidationError(
+                    {"reason": "A reason is required for this operation."}
+                )
+
         before = _audit_snapshot(self.get_serializer, instance)
         if self.soft_delete_field or self.soft_delete_status:
             with transaction.atomic():
@@ -264,6 +303,8 @@ class ScopedModelViewSet(ScopedQuerysetMixin, viewsets.ModelViewSet):
                     {
                         "before": before,
                         "after": _audit_snapshot(self.get_serializer, instance),
+                        "reason": reason,
+                        "scope": _audit_scope(instance),
                     },
                 )
             return

@@ -50,6 +50,17 @@ async function getCsrfToken() {
   return csrfToken
 }
 
+export async function apiMutation(path, method, data) {
+  const csrfToken = await getCsrfToken()
+  const headers = { 'X-CSRFToken': csrfToken }
+  const options = { method, headers }
+  if (data !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    options.body = JSON.stringify(data)
+  }
+  return apiRequest(path, options)
+}
+
 export function getCurrentUser() {
   return apiRequest('/api/v1/accounts/me/')
 }

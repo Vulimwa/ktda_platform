@@ -121,6 +121,16 @@ class AuthenticationAPITests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("password", response.data)
 
+    def test_resources_without_soft_delete_reject_hard_delete_by_default(self):
+        client = APIClient()
+        client.force_authenticate(self.user)
+        scope = UserScope.objects.get(user=self.user)
+
+        response = client.delete(f"/api/v1/accounts/scopes/{scope.pk}/")
+
+        self.assertEqual(response.status_code, 405)
+        self.assertTrue(UserScope.objects.filter(pk=scope.pk).exists())
+
     def test_api_list_endpoints_are_reachable(self):
         client = APIClient()
         client.force_authenticate(self.user)

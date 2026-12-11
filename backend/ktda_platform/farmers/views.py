@@ -1,9 +1,13 @@
 from datetime import timedelta
 
+from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError as APIValidationError
+from rest_framework.exceptions import (
+    PermissionDenied,
+    ValidationError as APIValidationError,
+)
 from rest_framework.response import Response
 
 from farmers.models import Farmer, FarmerAssignment
@@ -11,10 +15,12 @@ from farmers.serializers import FarmerAssignmentSerializer, FarmerSerializer
 from geography.models import BuyingCentre, Factory
 from geography.serializers import geometry_to_geojson
 from ktda_platform.api import (
+    Conflict,
     ScopedModelViewSet,
     ScopedReadOnlyModelViewSet,
     apply_user_scope,
     get_user_scope,
+    record_api_audit,
 )
 from leaf_collections.models import CollectionRecord
 
@@ -52,6 +58,128 @@ class FarmerViewSet(ScopedModelViewSet):
         "county": "county_id",
         "status": "status",
     }
+
+    def perform_update(self, serializer):
+        scope = get_user_scope(self.request.user)
+        role_code = "HQ_ADMIN" if scope is None else scope.role.role_code
+        if (
+            role_code != "HQ_ADMIN"
+            and serializer.instance.status != Farmer.Status.DRAFT
+        ):
+            raise APIValidationError(
+                {"status": "Only draft farmer registrations can be edited before approval."}
+            )
+        super().perform_update(serializer)
+
+    def perform_destroy(self, instance):
+        self._require_action_roles({"HQ_ADMIN", "FACTORY_MANAGER"})
+        if instance.status != Farmer.Status.ACTIVE:
+            raise APIValidationError(
+                {"status": "Only active farmer registrations can be deactivated."}
+            )
+        super().perform_destroy(instance)
+
+    def _require_action_roles(self, allowed_roles):
+        scope = get_user_scope(self.request.user)
+        role_code = "HQ_ADMIN" if scope is None else scope.role.role_code
+        if role_code not in allowed_roles:
+            raise PermissionDenied("Your role cannot perform this farmer action.")
+
+    def _transition(self, farmer, *, from_status, to_status, action_name, reason=None):
+        with transaction.atomic():
+            farmer = self.get_queryset().select_for_update().get(pk=farmer.pk)
+            if farmer.status != from_status:
+                raise APIValidationError(
+                    {"status": f"Only {from_status} applications can be {action_name}."}
+                )
+            before = dict(self.get_serializer(farmer).data)
+            farmer.status = to_status
+            farmer.save(update_fields=["status", "updated_at"])
+            if (
+                to_status == Farmer.Status.ACTIVE
+                and not farmer.centre_history.filter(valid_to__isnull=True).exists()
+            ):
+                assignment = FarmerAssignment.objects.create(
+                    code=f"FAS-{farmer.pk}-{int(timezone.now().timestamp())}",
+                    farmer=farmer,
+                    buying_centre=farmer.buying_centre,
+                    valid_from=timezone.localdate(),
+                    assignment_source="operational",
+                )
+                record_api_audit(
+                    self.request.user,
+                    "assigned",
+                    assignment,
+                    {"after": dict(FarmerAssignmentSerializer(assignment).data)},
+                )
+            changes = {
+                "before": before,
+                "after": dict(self.get_serializer(farmer).data),
+            }
+            if reason:
+                changes["reason"] = reason
+            record_api_audit(
+                self.request.user,
+                action_name,
+                farmer,
+                changes,
+            )
+        return Response(self.get_serializer(farmer).data)
+
+    @action(detail=True, methods=["post"])
+    def submit(self, request, pk=None):
+        self._require_action_roles(
+            {"HQ_ADMIN", "FACTORY_MANAGER", "CENTRE_CLERK"}
+        )
+        farmer = self.get_object()
+        if farmer.status not in {Farmer.Status.DRAFT, Farmer.Status.REJECTED}:
+            raise APIValidationError(
+                {"status": "Only draft or returned applications can be submitted."}
+            )
+        return self._transition(
+            farmer,
+            from_status=farmer.status,
+            to_status=Farmer.Status.SUBMITTED,
+            action_name="submitted",
+        )
+
+    @action(detail=True, methods=["post"])
+    def approve(self, request, pk=None):
+        self._require_action_roles({"HQ_ADMIN", "FACTORY_MANAGER"})
+        return self._transition(
+            self.get_object(),
+            from_status=Farmer.Status.SUBMITTED,
+            to_status=Farmer.Status.ACTIVE,
+            action_name="approved",
+        )
+
+    @action(detail=True, methods=["post"])
+    def reject(self, request, pk=None):
+        self._require_action_roles({"HQ_ADMIN", "FACTORY_MANAGER"})
+        reason = request.data.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise APIValidationError({"reason": "A rejection reason is required."})
+        return self._transition(
+            self.get_object(),
+            from_status=Farmer.Status.SUBMITTED,
+            to_status=Farmer.Status.REJECTED,
+            action_name="rejected",
+            reason=reason.strip(),
+        )
+
+    @action(detail=True, methods=["post"], url_path="return-for-correction")
+    def return_for_correction(self, request, pk=None):
+        self._require_action_roles({"HQ_ADMIN", "FACTORY_MANAGER"})
+        reason = request.data.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise APIValidationError({"reason": "A correction reason is required."})
+        return self._transition(
+            self.get_object(),
+            from_status=Farmer.Status.SUBMITTED,
+            to_status=Farmer.Status.DRAFT,
+            action_name="returned_for_correction",
+            reason=reason.strip(),
+        )
 
     @action(detail=False, methods=["get"], url_path="summary")
     def summary(self, request):
@@ -247,6 +375,17 @@ class FarmerViewSet(ScopedModelViewSet):
                 },
             }
         )
+
+    def perform_destroy(self, instance):
+        if instance.status != Farmer.Status.ACTIVE:
+            raise APIValidationError(
+                {"status": "Only active farmers can be deactivated."}
+            )
+        if instance.payments.filter(outstanding_amount__gt=0).exists():
+            raise Conflict("Resolve outstanding payments before deactivating this farmer.")
+        if instance.collections.filter(status="recorded").exists():
+            raise Conflict("Resolve submitted collections before deactivating this farmer.")
+        super().perform_destroy(instance)
 
 
 class FarmerAssignmentViewSet(ScopedReadOnlyModelViewSet):

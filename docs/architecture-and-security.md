@@ -88,20 +88,49 @@ contain login passwords.
 ## Writes and record lifecycle
 
 Operational resources expose writes where their viewset and role policy allow
-them. Derived summaries, map/dashboard results and audit history are read-only.
-Deletion semantics are resource-specific: some records are deactivated,
-cancelled, voided or resolved; records that must preserve financial or
-processing history cannot be hard-deleted. API writes are recorded in the
-append-only audit trail where supported. Check the owning viewset and tests
-before relying on a particular mutation or deletion behavior.
+them. The React workspaces now provide role-aware forms/actions for factory and
+centre records, farmers, logistics, collections, processing, commercial
+records, accounts and user scopes. These forms obtain writable fields from
+DRF metadata; they do not grant permissions. The API independently enforces
+authentication, role and object scope.
+
+Derived summaries, map/dashboard results and audit history are read-only.
+Hard deletion is disabled by default for scoped API resources. Where a
+viewset defines deactivation, cancellation, voiding or resolution, DELETE
+requires a non-empty reason and writes that reason and the resolved factory or
+centre scope to the append-only audit trail. Audit rows themselves remain
+read-only through the API. Resource-specific validation and lifecycle support
+is not yet uniform. Farmer registrations now move from draft to submitted and
+then active, rejected or returned-for-correction; only HQ can edit a
+non-draft record directly, while factory managers and centre clerks must use
+the registration workflow. Approval creates an audited current-centre
+assignment when no active assignment exists. Changes to a farmer's centre
+still require a future approved transfer workflow.
+
+Buying-centre creation is HQ-only. Factory managers and centre clerks can
+update the operational address and notes only; centre identity, coordinates,
+county, factory assignment and verification metadata are protected pending a
+change-request workflow. Driver records now carry an optional home-factory
+assignment: new manager-created drivers inherit the manager's factory, and
+existing drivers are assigned during migration only when their trip history
+points to exactly one factory.
+
+Collections can be submitted and verified, and vehicle trips can be
+dispatched and completed through explicit actions. Receipt, production,
+settled-payment and sales/export history has additional immutability rules.
+Maker-checker financial corrections, master-data change requests, farmer
+self-service requests and some transaction reversal workflows remain future
+work. Do not treat generic create/edit forms as a substitute for those
+workflows.
 
 ## Frontend status
 
 The public landing page does not call protected APIs. After sign-in, a
 role-aware navigation shell links to data within the signed-in user's scope.
-Farmer directory/profile screens are implemented. Most other sections currently
-provide links to their API resources rather than complete domain-specific
-dashboards.
+Farmer and buying-centre directories/profiles, factory operations, logistics,
+collections, processing, finance, user/scope management and audit screens are
+integrated with the scoped APIs. Write controls are exposed only for the roles
+configured by the corresponding workspace; the API remains authoritative.
 
 The HQ farmer map uses factory and buying-centre points returned by the scoped
 farmer summary. Its filters are shared with KPIs and the farmer table; map

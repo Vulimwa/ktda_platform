@@ -1,5 +1,14 @@
+from django.db import transaction
+from django.db.models import Sum
+from rest_framework.exceptions import ValidationError as APIValidationError
+
 from ktda_platform.api import ScopedModelViewSet
-from processing.models import ProcessingBatch, ProductionRecord, TeaLot, TeaLotAllocation
+from processing.models import (
+    ProcessingBatch,
+    ProductionRecord,
+    TeaLot,
+    TeaLotAllocation,
+)
 from processing.serializers import (
     ProcessingBatchSerializer,
     ProductionRecordSerializer,
@@ -72,6 +81,36 @@ class TeaLotAllocationViewSet(ScopedModelViewSet):
     search_fields = ["code", "tea_lot__code", "production_record__code"]
     ordering_fields = ["allocated_kg", "code"]
     query_param_filters = {
+        "factory": "tea_lot__factory_id",
         "tea_lot": "tea_lot_id",
         "production_record": "production_record_id",
     }
+
+    def perform_create(self, serializer):
+        lot_id = serializer.validated_data["tea_lot"].pk
+        with transaction.atomic():
+            lot = TeaLot.objects.select_for_update().get(pk=lot_id)
+            allocated = lot.allocations.aggregate(
+                total=Sum("allocated_kg")
+            )["total"] or 0
+            if allocated + serializer.validated_data["allocated_kg"] > lot.quantity_kg:
+                raise APIValidationError(
+                    {"allocated_kg": "Allocations exceed the available tea lot quantity."}
+                )
+            super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        lot_id = serializer.instance.tea_lot_id
+        with transaction.atomic():
+            lot = TeaLot.objects.select_for_update().get(pk=lot_id)
+            allocated = lot.allocations.exclude(pk=serializer.instance.pk).aggregate(
+                total=Sum("allocated_kg")
+            )["total"] or 0
+            quantity = serializer.validated_data.get(
+                "allocated_kg", serializer.instance.allocated_kg
+            )
+            if allocated + quantity > lot.quantity_kg:
+                raise APIValidationError(
+                    {"allocated_kg": "Allocations exceed the available tea lot quantity."}
+                )
+            super().perform_update(serializer)

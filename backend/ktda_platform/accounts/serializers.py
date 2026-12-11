@@ -39,6 +39,12 @@ class CurrentUserSerializer(serializers.ModelSerializer):
 
 
 class AuditLogSerializer(serializers.ModelSerializer):
+    actor_username = serializers.CharField(
+        source="actor.username",
+        read_only=True,
+        allow_null=True,
+    )
+
     class Meta:
         model = AuditLog
         fields = "__all__"

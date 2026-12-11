@@ -1,6 +1,6 @@
 """leaf_collections app models."""
 from django.contrib.gis.db import models
-from django.db.models import F, Q
+from django.db.models import F, Q, Sum
 
 from ktda_platform.common import (
     Record,
@@ -18,6 +18,7 @@ class CollectionRecord(Record):
     """One farmer delivery. buying_centre/factory are snapshots at delivery time."""
 
     class Status(models.TextChoices):
+        DRAFT = "draft"
         RECORDED = "recorded"
         VERIFIED = "verified"
         VOIDED = "voided"
@@ -33,7 +34,7 @@ class CollectionRecord(Record):
     currency = currency()
     gross_amount = money()
     status = models.CharField(
-        max_length=10, choices=Status, default=Status.RECORDED)
+        max_length=10, choices=Status, default=Status.DRAFT)
     data_origin = models.CharField(max_length=20)
     recorded_by = fk("accounts.User", "recorded_collections",
                      null=True, blank=True)
@@ -58,8 +59,32 @@ class CollectionRecord(Record):
         require({
             "buying_centre": (not self._state.adding or self.farmer.buying_centre_id == self.buying_centre_id,
                               "Farmer is not assigned to this centre."),
+            "buying_centre_route": (
+                not self._state.adding
+                or self.trip.route.stops.filter(pk=self.buying_centre_id).exists(),
+                "The collection centre is not a stop on the assigned trip route.",
+            ),
             "factory": (self.trip.factory_id == self.factory_id, "Factory differs from the trip's factory."),
             "collection_date": (self.collection_date == self.trip.trip_date, "Date differs from trip date."),
+            "farmer": (not self._state.adding or self.farmer.status == "active",
+                       "Collections require an active registered farmer."),
+            "trip": (not self._state.adding or self.trip.status in {"in_progress", "completed"},
+                     "Collections require a dispatched trip."),
+        })
+        existing_weight = self.trip.collections.filter(
+            status__in=[
+                self.Status.DRAFT,
+                self.Status.RECORDED,
+                self.Status.VERIFIED,
+            ]
+        ).exclude(pk=self.pk).aggregate(total=Sum("green_leaf_kg"))[
+            "total"
+        ] or ZERO
+        require({
+            "green_leaf_kg": (
+                existing_weight + self.green_leaf_kg <= self.trip.vehicle.capacity_kg,
+                "Collection weight exceeds the vehicle's remaining capacity.",
+            )
         })
 
 

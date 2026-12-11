@@ -49,6 +49,18 @@ class FarmerSerializer(ValidatedModelSerializer):
     class Meta:
         model = Farmer
         fields = "__all__"
+        read_only_fields = ("status",)
+
+    def validate(self, attrs):
+        if (
+            self.instance is not None
+            and "buying_centre" in attrs
+            and attrs["buying_centre"].pk != self.instance.buying_centre_id
+        ):
+            raise serializers.ValidationError(
+                {"buying_centre": "Centre transfers require a separate approved assignment workflow."}
+            )
+        return super().validate(attrs)
 
     def to_representation(self, farmer):
         representation = super().to_representation(farmer)

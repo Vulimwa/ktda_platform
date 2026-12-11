@@ -31,6 +31,7 @@ function FarmerMapDirectory({
   onSelectLocation,
   onToggleTable,
   onChangePage,
+  onCreateFarmer,
   onRetryDirectory,
   onRetrySummary,
 }) {
@@ -141,6 +142,7 @@ function FarmerMapDirectory({
           <p className="eyebrow">Head office · network intelligence</p>
           <h1>Farmers in context</h1>
           <p>Explore how farmers connect through buying centres to factories.</p>
+          <calcite-button onClick={onCreateFarmer} scale="s">Register farmer</calcite-button>
         </header>
 
         <div className="farmer-hq-filter-panel">
